@@ -2,11 +2,12 @@ import React, { memo, useEffect, useMemo, useState } from 'react';
 import { Animated, Image, type ImageSourcePropType, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SvgXml } from 'react-native-svg';
-import { carried, drawOrder, homeOf, itemArt, keyOf, liftedSvg, seatCover, variantOf, type Box as ViewBox } from '../../room/art';
+import { carried, drawOrder, homeOf, itemArt, keyOf, liftedSvg, seatCover, surfaceSvg, variantOf, type Box as ViewBox } from '../../room/art';
 import type { Layout, Placement, Pose } from '../../room/types';
 import { useSwing, useWorldMotion } from '../../world/budget';
 import { GlassSky } from '../../world/GlassSky';
 import { HOME_FLOORS, HOME_ITEMS, HOME_WALLS, type Box, type HomePlate, type HomeVariant, type Picture, type SwayPart } from './homePlates';
+import { HOME_HITS } from './homeHits';
 import type { RoomDrawing } from './RoomScene';
 
 /**
@@ -50,12 +51,13 @@ function ClockHands({ x, y }: { x: number; y: number }) {
   return <>{hand(10, 2.2, hours * 30)}{hand(15, 1.5, minutes * 6)}</>;
 }
 
-/** The pictures of an item, moved from where they were rendered to where it is, mirrored and tilted around its anchor. */
+/** The pictures of an item, moved from where they were rendered to where it is, mirrored and then tilted around its anchor, as the catalog
+ * drawing is (a mirrored thing tilts the way its 2D drawing and the album's photo do). */
 function Placed({ p, plate, children }: { p: Placement; plate: HomePlate; children: React.ReactNode }) {
   const [ax, ay] = plate.anchor;
   return (
     <View pointerEvents="none" style={[s.layer, { left: pct(p.x - ax, CW), top: pct(p.y - ay, CH), transformOrigin: `${pct(ax, CW)} ${pct(ay, CH)}`,
-      transform: [{ scaleX: p.flip ? -1 : 1 }, { rotate: `${p.rotate ?? 0}deg` }] }]}>{children}</View>
+      transform: [{ rotate: `${p.rotate ?? 0}deg` }, { scaleX: p.flip ? -1 : 1 }] }]}>{children}</View>
   );
 }
 
@@ -113,7 +115,44 @@ function windowLight(layout: Layout): string | null {
 /** What is around the room (above the wall's cap, past the floor's slab): the app's own soft blue. */
 const AROUND = ['#D6E9F7', '#E8F2FA', '#F1F6FA'] as const;
 
-const Backdrop = memo(function Backdrop({ layout, view }: { layout: Layout; view?: ViewBox }) {
+/** Where the wall goes on above its picture: from this canvas y up, over the wall's cap, to the top of the screen. */
+const WALL_FROM = 170;
+/** How the wall goes on up there. A wallpaper that repeats (dots, stripes, hearts, checks) repeats a band of its own picture, as tall as its pattern
+ * (measured on the pictures), so the pattern and its light carry on without a seam. The night wall's stars don't repeat: its colour just under the
+ * cap, with the stars of its 2D drawing, which are laid out on the same canvas. */
+const WALL_ABOVE: Record<string, { period: number } | { flat: string }> = {
+  wall_cream: { period: 52 }, wall_mint: { period: 52 }, wall_lilac: { period: 52 }, wall_peach: { period: 72 }, wall_sky: { period: 52 },
+  wall_night: { flat: '#304074' },
+};
+
+/** The wall from the top of what is shown down to WALL_FROM, so the room fills the screen up to its top (never the cutaway's cap and blue). */
+const WallAbove = memo(function WallAbove({ id, top }: { id: string; top: number }) {
+  const wall = HOME_WALLS[id] ?? HOME_WALLS.wall_cream;
+  const how = WALL_ABOVE[id] ?? WALL_ABOVE.wall_cream;
+  const [bx, by, bw, bh] = wall.box;
+  const night = useMemo(() => ('flat' in how ? surfaceSvg(id)?.replace(/fill='url\(#[\w-]+-g\)'/, `fill='${how.flat}'`) ?? null : null), [id, how]);
+  if (top >= WALL_FROM) return null;
+  if ('flat' in how) {
+    const h = WALL_FROM - top;
+    return (
+      <View style={place([bx, top, bw, h])} testID="home-wall-above">
+        {night ? <SvgXml xml={`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${bx} ${top} ${bw} ${h}" preserveAspectRatio="none">${night}</svg>`} width="100%" height="100%" />
+          : <View style={[s.fill, { backgroundColor: how.flat }]} />}
+      </View>
+    );
+  }
+  const p = how.period;
+  const tiles = Math.ceil((WALL_FROM - top) / p);
+  return <>{Array.from({ length: tiles }, (_, i) => (
+    // Each tile shows the band [WALL_FROM, WALL_FROM + p) of the picture, one period higher than the last.
+    <View key={i} style={[place([bx, WALL_FROM - (i + 1) * p, bw, p]), s.clip]} testID="home-wall-above">
+      <Image source={wall.source} fadeDuration={0} resizeMode="stretch" accessibilityIgnoresInvertColors
+        style={{ position: 'absolute', left: 0, width: '100%', top: `${(-(WALL_FROM - by) / p) * 100}%`, height: `${(bh / p) * 100}%` }} />
+    </View>
+  ))}</>;
+});
+
+const Backdrop = memo(function Backdrop({ layout, view, cutaway = false }: { layout: Layout; view?: ViewBox; cutaway?: boolean }) {
   const wall = HOME_WALLS[layout.wall] ?? HOME_WALLS.wall_cream;
   const floor = HOME_FLOORS[layout.floor] ?? HOME_FLOORS.floor_wood_honey;
   const [x0, y0, x1, y1] = view ?? [0, 0, CW, CH];
@@ -125,6 +164,7 @@ const Backdrop = memo(function Backdrop({ layout, view }: { layout: Layout; view
       {/* The canvas inside the part of the room shown. */}
       <View style={{ position: 'absolute', left: `${(-x0 / vw) * 100}%`, top: `${(-y0 / vh) * 100}%`, width: `${(CW / vw) * 100}%`, height: `${(CH / vh) * 100}%` }}>
         <Plate source={wall.source} box={wall.box} />
+        {cutaway ? null : <WallAbove id={layout.wall} top={y0} />}
         <Plate source={floor.source} box={floor.box} />
         {light ? <View style={s.fill}><SvgXml xml={light} width="100%" height="100%" /></View> : null}
         <Items items={layout.items} />
@@ -159,18 +199,21 @@ export const ItemThumb = memo(function ItemThumb({ id, variant, fallback }: { id
 
 export const HOME_DRAWING: RoomDrawing = {
   room: (layout, view) => <Backdrop layout={layout} view={view} />,
+  // A thing with a picture is picked up wherever it is drawn (its shadow aside); one still drawn from the catalog, by that drawing.
+  shape: (p) => (plateOf(p) ? HOME_HITS[p.item] : undefined),
   items: (items) => <Items items={items} />,
   cover: (layout, pose) => <SeatCover layout={layout} pose={pose} />,
   seatLift: { study: 0, still: 0 },
 };
-/** Photo mode: the room goes on past its edges, so nothing may end there. */
-export const HOME_PHOTO_DRAWING: RoomDrawing = { ...HOME_DRAWING, edgeless: true };
+/** Photo mode: the room goes on past its edges, so nothing may end there; it is seen whole, as a stage, from its wall's cap to under its floor. */
+export const HOME_PHOTO_DRAWING: RoomDrawing = { ...HOME_DRAWING, room: (layout, view) => <Backdrop layout={layout} view={view} cutaway />, edgeless: true };
 
 const s = StyleSheet.create({
   fill: { ...StyleSheet.absoluteFillObject },
   layer: { position: 'absolute', width: '100%', height: '100%' },
   hand: { width: '100%', height: '50%', borderRadius: 2, backgroundColor: '#4A3F3A' },
   thumb: { width: '100%', height: '100%' },
+  clip: { overflow: 'hidden' },
   // A round window: the sky in a circle (its frame covers no corner).
   round: { borderRadius: 9999, overflow: 'hidden' },
 });

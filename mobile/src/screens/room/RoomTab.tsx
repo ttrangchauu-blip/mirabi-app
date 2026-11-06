@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, LayoutChangeEvent, Pressable, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Animated, BackHandler, LayoutChangeEvent, Pressable, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ApiError } from '../../api/client';
@@ -37,7 +37,8 @@ import { HealingDock } from '../healing/HealingDock';
 import { HealingLayer } from '../healing/HealingLayer';
 import { isLamp, lampLit, RoomAmbience, skyOf, withLiveSky } from '../healing/RoomAmbience';
 import { useAtmosphere } from '../../world/atmosphere';
-import { useFrameWatch } from '../../world/budget';
+import { useFrameWatch, useMotionLevel } from '../../world/budget';
+import { DURATION, EASE } from '../../world/motion';
 import { WeatherChip } from '../../world/living';
 import { useWeather } from '../../world/weather';
 import { useDayPeriod } from '../../components/useDayPeriod';
@@ -87,9 +88,9 @@ function ownerPose(timer: FocusTimer, room: OwnRoom): Pose {
   return poseFor(wanted, room.room.layout);
 }
 
-/** Points kept at the top for the floating panel (6 above it, its 48 and a gap of 6). Fixed, so nothing in the panel (a
- * longer name, the notes under it) ever moves or rescales the room. */
-const HEADER_RESERVE = 60;
+/** Points kept at the top for the floating panel (4 above it, its 36 and a gap of 4). Fixed, so nothing in the panel (a
+ * longer name, the status pill under it coming and going) ever moves or rescales the room. */
+const HEADER_RESERVE = 44;
 /** Photo mode: the points shown under the canvas's bottom edge, so the whole room, from its wall's cap (canvas y 135) to under its floor's
  * slab (827), stands in the middle of the screen; at least the slab and a little more. */
 function photoBelow(width: number, height: number, top: number) {
@@ -262,7 +263,10 @@ export function RoomTab({ user, timer, leaveGuard, onOpenAlbum, onOpenExplore, c
   // Lying down while a rest or breathing session of Góc thư giãn runs (on its bed if the room has one).
   const pose = healing && healingRest && !away ? poseFor('rest', shown.room.layout) : ownerPose(timer, shown);
   // The panel's last line, always there (the panel keeps one height): short, without the pet's name it sits under.
-  const notice = away && data.walk.return_at ? { icon: 'walk-outline' as const, text: `Đang khám phá · Về lúc ${clockLabel(data.walk.return_at)}` }
+  // A small pill under the panel, over the wall: it never moves the room when it comes or goes. The walk's says only the hour
+  // (screen readers hear "về lúc").
+  const notice: { icon: React.ComponentProps<typeof Ionicons>['name']; text: string; label?: string } | null = away && data.walk.return_at
+    ? { icon: 'walk-outline', text: `Đang khám phá · ${clockLabel(data.walk.return_at)}`, label: `Đang khám phá, về lúc ${clockLabel(data.walk.return_at)}` }
     : pose === 'study' ? { icon: 'book-outline' as const, text: 'Đang học cùng bạn' }
     : healing && pose === 'rest' ? { icon: 'moon-outline' as const, text: 'Đang nghỉ ngơi cùng bạn' }
     : pose === 'rest' ? { icon: 'cafe-outline' as const, text: 'Đang nghỉ giải lao' }
@@ -418,39 +422,46 @@ export function RoomTab({ user, timer, leaveGuard, onOpenAlbum, onOpenExplore, c
       ) : null}
       {/* Over the room's wall, never on a band of its own: the room goes on behind it up to the top of the screen. */}
       {tools ? null : (
-        <View style={[s.overlay, sides, { paddingTop: barTop + 6 }]} pointerEvents="box-none" onLayout={onHeaderLayout}>
-          {/* One translucent bar with a fixed height: who the pet is, how far along, the weather, the room's actions. */}
+        <View style={[s.overlay, sides, { paddingTop: barTop + 4 }]} pointerEvents="box-none" onLayout={onHeaderLayout}>
+          {/* One translucent bar with a fixed height: who the pet is and its level, its EXP (the numbers beside the name, a short
+              thin bar under it), the weather, the room's actions. */}
           <View style={s.panel} testID="room-header">
             {/* The stage's name (Sơ Sinh…) is left to the pet's details; screen readers still hear it. */}
             <View style={s.pet} accessible accessibilityRole="header" accessibilityLabel={`${data.room.name}. ${petName}, cấp ${stage} ${PET_STAGE_NAMES[stage]}, ${next ? `${xp} trên ${next}` : xp} EXP`}>
-              <PetAvatar user={{ pet: data.pet.id, pet_level: level }} size={30} />
+              <PetAvatar user={{ pet: data.pet.id, pet_level: level }} size={26} />
               <View style={s.petInfo}>
-                <Text style={s.petName} numberOfLines={1}>{petName}<Text style={s.petLevel}>{` · Cấp ${stage}`}</Text></Text>
                 <View style={s.petRow}>
-                  <View style={s.expBar}><ProgressBar value={next ? Math.min(1, xp / next) : 1} /></View>
+                  {/* A long name ends in an ellipsis; its level and the numbers always show. */}
+                  <View style={s.petTitle}>
+                    <Text style={s.petName} numberOfLines={1}>{petName}</Text>
+                    <Text style={s.petLevel} numberOfLines={1}>{`· Cấp ${stage}`}</Text>
+                  </View>
                   <Text style={s.expText} numberOfLines={1}>{next ? `${xp}/${next}` : `${xp} EXP`}</Text>
                 </View>
+                <View style={s.expBar}><ProgressBar value={next ? Math.min(1, xp / next) : 1} /></View>
               </View>
             </View>
             <WeatherChip night={night} />
             {healingAllowed ? <Pressable onPress={() => { setPetMenu(false); setHealing((h) => !h); setHealingRest(false); }} hitSlop={6}
               style={({ pressed }) => [s.icon, healing && s.iconOn, pressed && s.pressed]} accessibilityRole="switch"
               accessibilityState={{ checked: healing }} accessibilityLabel="Góc thư giãn" testID="healing-toggle">
-              <Ionicons name={healing ? 'leaf' : 'leaf-outline'} size={20} color={healing ? t.onPrimary : tones.leaf.ink} />
+              <Ionicons name={healing ? 'leaf' : 'leaf-outline'} size={18} color={healing ? t.onPrimary : tones.leaf.ink} />
             </Pressable> : null}
             <Pressable onPress={takePhoto} hitSlop={6} style={({ pressed }) => [s.icon, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel="Chụp ảnh">
-              <Ionicons name="camera" size={20} color={t.accent} />
+              <Ionicons name="camera" size={18} color={t.accent} />
             </Pressable>
             <Pressable onPress={openSettings} hitSlop={6} style={({ pressed }) => [s.icon, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel="Cài đặt">
-              <Ionicons name="settings" size={20} color={t.ink} />
+              <Ionicons name="settings" size={18} color={t.ink} />
             </Pressable>
           </View>
           {notice ? (
-            <Pressable onPress={away ? onOpenExplore : undefined} disabled={!away || !onOpenExplore} style={s.status} accessibilityLiveRegion="polite"
-              accessibilityRole={away && onOpenExplore ? 'button' : undefined} accessibilityLabel={notice.text}>
-              <Ionicons name={notice.icon} size={13} color={t.accent} />
-              <Text style={s.statusText} numberOfLines={1}>{notice.text}</Text>
-            </Pressable>
+            <StatusPill key={notice.icon}>
+              <Pressable onPress={away ? onOpenExplore : undefined} disabled={!away || !onOpenExplore} style={s.status} accessibilityLiveRegion="polite"
+                accessibilityRole={away && onOpenExplore ? 'button' : undefined} accessibilityLabel={notice.label ?? notice.text} hitSlop={{ top: 6, bottom: 6 }}>
+                <Ionicons name={notice.icon} size={12} color={t.accent} />
+                <Text style={s.statusText} numberOfLines={1}>{notice.text}</Text>
+              </Pressable>
+            </StatusPill>
           ) : null}
           {offline ? (
             <Pressable onPress={() => { void load(); }} style={s.offline} accessibilityRole="button" accessibilityLabel="Đang ngoại tuyến, chạm để thử lại">
@@ -520,6 +531,19 @@ export function RoomTab({ user, timer, leaveGuard, onOpenAlbum, onOpenExplore, c
   );
 }
 
+/** The status pill comes in with a short fade (over the wall, so nothing else moves); at once when motion is off. */
+function StatusPill({ children }: { children: React.ReactNode }) {
+  const still = useMotionLevel() === 'still';
+  const fade = useRef(new Animated.Value(still ? 1 : 0)).current;
+  useEffect(() => {
+    if (still) { fade.setValue(1); return; }
+    const run = Animated.timing(fade, { toValue: 1, duration: DURATION.base, easing: EASE.ui, useNativeDriver: true });
+    run.start();
+    return () => run.stop();
+  }, [fade, still]);
+  return <Animated.View style={{ alignSelf: 'flex-start', maxWidth: '100%', opacity: fade }}>{children}</Animated.View>;
+}
+
 const useStyles = makeStyles(({ t, elevation, glass }) => StyleSheet.create({
   fill: { flex: 1 },
   flex: { flex: 1, minWidth: 0 },
@@ -529,24 +553,27 @@ const useStyles = makeStyles(({ t, elevation, glass }) => StyleSheet.create({
   underBar: { marginBottom: -TAB_BAR_RADIUS },
   // The bar floating over the room's wall: one row of a fixed 48 points, white enough for its text on the night wall as
   // on the cream one.
-  overlay: { position: 'absolute', top: 0, left: 0, right: 0, gap: 6 },
-  panel: { height: 48, flexDirection: 'row', alignItems: 'center', paddingLeft: 8, paddingRight: 2, borderRadius: radius.md, ...glass, ...elevation.floating },
-  pet: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 7 },
-  petInfo: { flex: 1, minWidth: 0 },
-  // 40 wide and, with its hit slop, 44 tall to touch; no circle of its own.
-  icon: { width: 40, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
+  overlay: { position: 'absolute', top: 0, left: 0, right: 0, gap: 4 },
+  panel: { height: 36, flexDirection: 'row', alignItems: 'center', paddingLeft: 6, paddingRight: 0, borderRadius: radius.md, ...glass, ...elevation.floating },
+  pet: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  petInfo: { flex: 1, minWidth: 0, gap: 3 },
+  // 36 wide and, with its hit slop, 44 tall to touch; no circle of its own.
+  icon: { width: 36, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
   iconOn: { backgroundColor: '#2F7A55' },
-  petRow: { height: 14, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  // The name gives way (an ellipsis) before the numbers beside it ever do.
+  petRow: { height: 16, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  petTitle: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'baseline' },
   editHeader: { position: 'absolute', top: 0, left: 0, right: 0, paddingBottom: 8, backgroundColor: t.card, borderBottomWidth: 1,
     borderBottomColor: t.border },
   // Over the bottom of the room, above the menu bar (its last points under the bar's rounded corners).
   panelDock: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: TAB_BAR_RADIUS, backgroundColor: t.card },
-  status: { alignSelf: 'flex-start', maxWidth: '100%', minHeight: 26, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, borderRadius: radius.pill, ...glass },
-  statusText: { flexShrink: 1, color: t.ink, fontSize: 12, lineHeight: 16, fontWeight: '800' },
+  status: { maxWidth: '100%', height: 24, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, borderRadius: radius.pill, ...glass },
+  statusText: { flexShrink: 1, color: t.ink, fontSize: 11, lineHeight: 14, fontWeight: '800' },
   // The numbers keep their place; the name gives way first on a narrow screen.
-  petName: { color: t.ink, fontSize: 13, lineHeight: 17, fontWeight: '900' },
-  petLevel: { color: t.muted, fontSize: 12, fontWeight: '700' },
-  expBar: { flex: 1, minWidth: 24, height: 5, borderRadius: 3, overflow: 'hidden', justifyContent: 'center' },
+  petName: { flexShrink: 1, color: t.ink, fontSize: 13, lineHeight: 16, fontWeight: '900' },
+  petLevel: { flexShrink: 0, marginLeft: 4, color: t.muted, fontSize: 12, lineHeight: 16, fontWeight: '700' },
+  // Short and thin: how far along is read at a glance, the numbers say the rest.
+  expBar: { width: '100%', maxWidth: 96, height: 4, borderRadius: 2, overflow: 'hidden', justifyContent: 'center' },
   expText: { flexShrink: 0, color: t.muted, fontSize: 11, fontWeight: '800' },
   offline: { alignSelf: 'flex-start', maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8,
     paddingVertical: 4, borderRadius: 12, backgroundColor: t.warningBg },

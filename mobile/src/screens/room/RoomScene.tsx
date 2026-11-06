@@ -6,7 +6,7 @@ import { PetArt } from '../../components/PetArt';
 import { Text } from '../../components/Typography';
 import { useReduceMotion } from '../../components/useReduceMotion';
 import { hasSprite, WALK_CYCLE_MS } from '../../petSprites';
-import { frontSvg, geometry, GUEST_SPOT, homeOf, itemArt, itemAt, itemsInFront, keyOf, liftedSvg, petSpot, placedBox, roomSvg, roomView, seatCover, Spot } from '../../room/art';
+import { frontSvg, geometry, GUEST_SPOT, homeOf, itemArt, itemAt, itemsInFront, keyOf, liftedSvg, petSpot, placedBox, roomSvg, roomView, seatCover, type Shape, Spot } from '../../room/art';
 import type { PetAction } from '../../room/prefs';
 import { PROBLEM_TEXT, ridersOf, type Change, type Problem } from '../../room/rules';
 import type { Layout, Placement, Pose, RoomKind, RoomPet } from '../../room/types';
@@ -28,6 +28,7 @@ export type RoomDrawing = {
   /** No rounded corners: it goes on past its edges (photo mode). */ edgeless?: boolean;
   /** How much higher than the catalog's desk a pet sits at this one (canvas units): studying, with its book on the desk top, and otherwise. */ seatLift?: { study: number; still: number };
   /** Over everything, outside decorating. */ front?: React.ReactNode;
+  /** Where each thing is in these pictures, to find it under a finger and frame it (its catalog box otherwise). */ shape?: Shape;
 };
 
 type Props = {
@@ -96,6 +97,8 @@ export type PetMenuAction = { id: string; label: string; icon: React.ComponentPr
 /** Canvas units along the floor per full loop of the walk strip, at its walking pace. Its steps follow the distance. */
 const STRIDE = (WALK_SPEED * WALK_CYCLE_MS) / 1000;
 const TAP_SLOP = 8; // a touch that moves more than this (screen points) is a drag, not a tap
+/** A thing smaller than this (screen points) is still found under a finger this far across, around its middle. */
+const MIN_TARGET = 40;
 /** Decorating zoom, around the room's own camera (1): the buttons go from level to level, two fingers anywhere between
  * the first and the last. */
 const ZOOM_LEVELS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
@@ -210,7 +213,7 @@ export const RoomScene = memo(function RoomScene({ layout, drawing, seatIdle = f
   const canvasStyle = { left: -view[0] * kz, top: -view[1] * kz, width: CANVAS.width * kz, height: CANVAS.height * kz };
   const bounds = { top: view[1] * kz + Math.max(safeTop, menuTop), bottom: view[1] * kz + height - safeBottom };
   const selected = editor?.selected ? layout.items.find((p) => keyOf(p) === editor.selected) : undefined;
-  const frame = selected ? placedBox(selected) : null;
+  const frame = selected ? placedBox(selected, drawing?.shape) : null;
   const home = petSpot(layout, pose, kind);
   const canWalk = walkable && kind === 'personal' && !editor && !away && pose === 'rug';
   const walker = useWalker(layout, home, canWalk);
@@ -292,7 +295,7 @@ export const RoomScene = memo(function RoomScene({ layout, drawing, seatIdle = f
 
   /** A tap on the floor (not on the wall, a piece of furniture or the pet, which have their own taps). */
   const onFloorTap = (x: number, y: number) => {
-    const hit = itemAt(layout, x, y);
+    const hit = itemAt(layout, x, y, drawing?.shape);
     if (hit) { setPoke((p) => ({ key: (p?.key ?? 0) + 1, item: hit })); onItemPress?.(hit); }
     if (!canWalk || y < CANVAS.floorY) return;
     if (hit && itemArt(hit.item)?.mount === 'floor') return;
@@ -329,7 +332,7 @@ export const RoomScene = memo(function RoomScene({ layout, drawing, seatIdle = f
               {drawing ? drawing.items(liftedItems!) : <Picture xml={ghost!} />}
             </Animated.View>
           ) : null}
-          {editor ? <EditLayer layout={layout} k={kz} editor={editor} offset={offset} onLift={setLifted} frame={frame} minTop={bounds.top}
+          {editor ? <EditLayer layout={layout} k={kz} shape={drawing?.shape} editor={editor} offset={offset} onLift={setLifted} frame={frame} minTop={bounds.top}
             slide={{ at: () => [slid.current, slidX.current], to: (p, px) => slideTo(p, false, px) }}
             zoom={{ at: () => zoom, to: zoomTo }} /> : null}
           {away && awayMarker && !editor ? <AwayMarker marker={awayMarker} spot={home} k={k} width={canvasStyle.width} /> : null}
@@ -515,8 +518,8 @@ const CHECK_MS = 100;
  * grab point keeps its place on the item (it never jumps to the finger), and positions are canvas units: the touch in
  * points over the canvas's scale `k`, wherever the canvas is in the space. Moving only sets `offset` (no new render);
  * whether it may stay there is checked every CHECK_MS, and the room changes once, when it is dropped. */
-function EditLayer({ layout, k, editor, offset, onLift, frame, minTop, slide, zoom }: {
-  layout: Layout; k: number; editor: NonNullable<Props['editor']>; offset: Animated.ValueXY; onLift: (items: string[] | null) => void;
+function EditLayer({ layout, k, shape, editor, offset, onLift, frame, minTop, slide, zoom }: {
+  layout: Layout; k: number; shape?: Shape; editor: NonNullable<Props['editor']>; offset: Animated.ValueXY; onLift: (items: string[] | null) => void;
   frame: [number, number, number, number] | null; minTop: number;
   /** A drag on an empty spot slides the room (see RoomScene's `chrome`), up and down and, zoomed in, sideways. */
   slide: { at: () => [number, number]; to: (p: number, px: number) => void };
@@ -525,8 +528,8 @@ function EditLayer({ layout, k, editor, offset, onLift, frame, minTop, slide, zo
 }) {
   const s = useStyles();
   const [problem, setProblem] = useState<Problem | null>(null);
-  const latest = useRef({ layout, k, editor, onLift, slide, zoom });
-  latest.current = { layout, k, editor, onLift, slide, zoom };
+  const latest = useRef({ layout, k, shape, editor, onLift, slide, zoom });
+  latest.current = { layout, k, shape, editor, onLift, slide, zoom };
   // A drag that started on no item: where the room was slid when it began.
   const sliding = useRef<[number, number] | null>(null);
   // Two fingers down: how far apart they started and the zoom then. Nothing else until both lift.
@@ -554,8 +557,8 @@ function EditLayer({ layout, k, editor, offset, onLift, frame, minTop, slide, zo
       onMoveShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (e) => {
-        const { layout: current, k: scale, editor: ed } = latest.current;
-        const hit = itemAt(current, e.nativeEvent.locationX / scale, e.nativeEvent.locationY / scale);
+        const { layout: current, k: scale, shape: drawn, editor: ed } = latest.current;
+        const hit = itemAt(current, e.nativeEvent.locationX / scale, e.nativeEvent.locationY / scale, drawn, MIN_TARGET / scale);
         ed.onSelect(hit ? keyOf(hit) : null);
         gesture.current = hit ? { item: keyOf(hit), x0: hit.x, y0: hit.y, x: hit.x, y: hit.y, moved: false } : null;
         sliding.current = hit ? null : latest.current.slide.at();

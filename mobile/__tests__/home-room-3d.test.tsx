@@ -1,6 +1,10 @@
+import React from 'react';
+import { render } from '@testing-library/react-native';
 import ART from '../assets/room/room-art.json';
-import { defaultLayout, itemArt } from '../src/room/art';
-import { isPlatedHomeWindow, plateOf } from '../src/screens/room/HomeRoomArt';
+import { defaultLayout, itemArt, itemAt, placedBox } from '../src/room/art';
+import type { Layout } from '../src/room/types';
+import { HOME_DRAWING, HOME_PHOTO_DRAWING, isPlatedHomeWindow, plateOf } from '../src/screens/room/HomeRoomArt';
+import { HOME_HITS } from '../src/screens/room/homeHits';
 import { HOME_FLOORS, HOME_ITEMS, HOME_WALLS } from '../src/screens/room/homePlates';
 
 // Nhà của Pet is drawn from rendered 3D pictures (scripts/render-scenes, scene-home.js) on the room's own canvas, so a saved room needs no
@@ -48,5 +52,54 @@ describe('Nhà của Pet in 3D', () => {
     const [rx, ry] = HOME_ITEMS.window_round.anchor;
     expect(HOME_ITEMS.window_round.glass).toEqual([rx - 40, ry - 40, 80, 80]);
     expect(HOME_ITEMS.window_round.glassRound).toBe(true);
+  });
+
+  it('picks a thing up wherever its picture is drawn, never by its shadow, and a small one from a finger width around it', () => {
+    const shape = HOME_DRAWING.shape!;
+    for (const [id, plate] of Object.entries(HOME_ITEMS)) {
+      // Inside the picture (shadow included), never smaller than the thing itself: its middle is in it.
+      const hit = HOME_HITS[id];
+      expect(hit).toBeDefined();
+      const [ax, ay] = plate.anchor;
+      const v = Object.values(plate.variants)[0];
+      const boxes = [v.box, ...(v.sway ?? []).map((part) => part.box)]; // the curtains are pictures of their own
+      expect(hit[0]).toBeGreaterThanOrEqual(Math.floor(Math.min(...boxes.map(([x]) => x)) - ax));
+      expect(hit[1]).toBeGreaterThanOrEqual(Math.floor(Math.min(...boxes.map(([, y]) => y)) - ay));
+      expect(hit[2]).toBeLessThanOrEqual(Math.ceil(Math.max(...boxes.map(([x, , w]) => x + w)) - ax));
+      expect(hit[3]).toBeLessThanOrEqual(Math.ceil(Math.max(...boxes.map(([, y, , h]) => y + h)) - ay));
+      expect(hit[2] - hit[0]).toBeGreaterThan(4); expect(hit[3] - hit[1]).toBeGreaterThan(4);
+    }
+    const chair = { item: 'chair', variant: 'oak', x: 210, y: 600, flip: false, rotate: 0 };
+    const room: Layout = { wall: 'wall_cream', floor: 'floor_wood_light', items: [chair] };
+    // The chair's back in 3D stands higher than its catalog drawing: a finger there takes it.
+    expect(itemAt(room, 210, 600 - 100)).toBeNull();
+    expect(itemAt(room, 210, 600 - 100, shape)?.item).toBe('chair');
+    // Its shadow falls to the right: a finger there is on the floor.
+    expect(itemAt(room, 210 + 50, 600 - 10, shape)).toBeNull();
+    // Mirrored, its picture is mirrored around its anchor, and so is where it is found.
+    expect(placedBox({ ...chair, flip: true }, shape)).toEqual([210 - HOME_HITS.chair[2], 600 + HOME_HITS.chair[1], 210 - HOME_HITS.chair[0], 600 + HOME_HITS.chair[3]]);
+    // A mug on the desk is found from a little beside it, and the desk under it everywhere else.
+    const desk = { item: 'desk', variant: 'oak', x: 120, y: 476, flip: false, rotate: 0 };
+    const mug = { item: 'mug', variant: 'cream', x: 188, y: 390, flip: false, rotate: 0 };
+    const study: Layout = { wall: 'wall_cream', floor: 'floor_wood_light', items: [desk, mug] };
+    const right = 188 + HOME_HITS.mug[2];
+    expect(itemAt(study, right + 6, 380, shape)?.item).toBe('desk');
+    expect(itemAt(study, right + 6, 380, shape, 44)?.item).toBe('mug');
+    expect(itemAt(study, 80, 440, shape, 44)?.item).toBe('desk');
+  });
+
+  it('carries every wall on up to the top of a tall screen, and keeps the cutaway in photo mode', () => {
+    for (const wall of Object.keys(HOME_WALLS)) {
+      const layout = { ...defaultLayout('personal'), wall };
+      const tall = render(<>{HOME_DRAWING.room(layout, [0, -120, 420, 770])}</>);
+      expect(tall.queryAllByTestId('home-wall-above').length).toBeGreaterThan(0);
+      tall.unmount();
+      const photo = render(<>{HOME_PHOTO_DRAWING.room(layout, [0, -120, 420, 770])}</>);
+      expect(photo.queryAllByTestId('home-wall-above')).toHaveLength(0);
+      photo.unmount();
+    }
+    // Shown from under the cap down, there is nothing to carry on.
+    const low = render(<>{HOME_DRAWING.room(defaultLayout('personal'), [0, 200, 420, 770])}</>);
+    expect(low.queryAllByTestId('home-wall-above')).toHaveLength(0);
   });
 });

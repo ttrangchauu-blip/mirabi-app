@@ -289,7 +289,9 @@ describe('personal room', () => {
     const server = mockServer({ 'GET /api/auth/me': { status: 200, body: USER },
       'GET /api/personal-room': { status: 200, body: room({ walk: { away: true, return_at: '2099-01-01T11:30:00+00:00' } }) } });
     await openRoom();
-    expect(await screen.findByText(/^Đang khám phá · Về lúc/)).toBeTruthy();
+    // A short pill: the hour alone (screen readers hear "về lúc").
+    expect(await screen.findByText(/^Đang khám phá · \d{1,2}:\d{2}/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Đang khám phá, về lúc \d{1,2}:\d{2}/)).toBeTruthy();
     expect(screen.queryByTestId('room-pet')).toBeNull();
     expect(screen.queryByTestId('room-away-marker')).toBeNull(); // said once, in the pet's card: nothing over the room
     fireEvent.press(screen.getByRole('button', { name: 'Chụp ảnh' }));

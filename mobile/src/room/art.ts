@@ -44,6 +44,8 @@ export const PALETTES = ((ART as any).palettes ?? []) as Palette[];
 const DEFAULTS = (ART as any).defaults as Record<RoomKind, Layout>;
 
 export const itemArt = (id: string): ItemArt | undefined => ITEMS[id];
+/** A wall's or floor's 2D drawing on the personal room's canvas (with its bleed), or null. */
+export const surfaceSvg = (id: string): string | null => SURFACES[id]?.svg ?? null;
 /** What tells placements apart: a found decoration's copy by its uid, any other item by its id (once per room). */
 export const keyOf = (p: Placement) => p.uid ?? p.item;
 /** A variant by id. "<own>~<sky>" (display only, never saved: see withLiveSky) is the item in its own variant with another
@@ -104,9 +106,10 @@ export function defaultLayout(kind: RoomKind = 'personal'): Layout {
 }
 
 // ------------------------------------------------------------------------------------------------ geometry
-/** The item's extent around its anchor once flipped (first) and tilted. */
-export function itemBox(art: ItemArt, flip: boolean, rotate: number): Box {
-  let [x0, y0, x1, y1] = art.box;
+/** The item's extent around its anchor once flipped (first) and tilted; `shape` is its extent unflipped and untilted (its
+ * drawing's `box` when not given). */
+export function itemBox(art: ItemArt, flip: boolean, rotate: number, shape: Box = art.box): Box {
+  let [x0, y0, x1, y1] = shape;
   if (flip) [x0, x1] = [-x1, -x0];
   if (rotate) {
     const a = (rotate * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
@@ -225,22 +228,30 @@ export function drawOrder(layout: Layout): Placement[] {
   return [...order, ...loose];
 }
 
-/** The placement whose box holds a point of the canvas, front-most first. */
-export function itemAt(layout: Layout, x: number, y: number): Placement | null {
+/** Where a thing is drawn, when the room is drawn some other way than its catalog drawing: its extent around its anchor,
+ * unflipped and untilted (undefined: its catalog `box`). Only for finding it under a finger and framing it; the rules
+ * of the room keep the catalog's boxes (the backend checks with them). */
+export type Shape = (p: Placement) => Box | undefined;
+
+/** The placement under a point of the canvas, front-most first. With `minSize` (canvas units), a small thing is found
+ * that far across at least, around its middle, so a finger can pick up a mug as easily as a desk. */
+export function itemAt(layout: Layout, x: number, y: number, shape?: Shape, minSize = 0): Placement | null {
   const order = drawOrder(layout);
   for (let i = order.length - 1; i >= 0; i--) {
     const p = order[i];
-    const [x0, y0, x1, y1] = itemBox(ITEMS[p.item], p.flip, p.rotate);
+    let [x0, y0, x1, y1] = itemBox(ITEMS[p.item], p.flip, p.rotate, shape?.(p));
+    const gx = Math.max(0, minSize - (x1 - x0)) / 2, gy = Math.max(0, minSize - (y1 - y0)) / 2;
+    x0 -= gx; x1 += gx; y0 -= gy; y1 += gy;
     if (x >= p.x + x0 && x <= p.x + x1 && y >= p.y + y0 && y <= p.y + y1) return p;
   }
   return null;
 }
 
 /** Where a placed item sits on the canvas, for its selection frame. */
-export function placedBox(p: Placement): Box | null {
+export function placedBox(p: Placement, shape?: Shape): Box | null {
   const art = ITEMS[p.item];
   if (!art) return null;
-  const [x0, y0, x1, y1] = itemBox(art, p.flip, p.rotate);
+  const [x0, y0, x1, y1] = itemBox(art, p.flip, p.rotate, shape?.(p));
   return [p.x + x0, p.y + y0, p.x + x1, p.y + y1];
 }
 

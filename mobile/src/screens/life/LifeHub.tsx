@@ -34,10 +34,10 @@ export function SpaceSwitcher({ space, onChange, badges }: { space: LifeSpace; o
         const on = x.id === space;
         const count = badges?.[x.id] ?? 0;
         return (
-          <Pressable key={x.id} onPress={() => onChange(x.id)} style={s.cell} accessibilityRole="tab" accessibilityLabel={x.title} accessibilityState={{ selected: on }}
+          <Pressable key={x.id} onPress={() => onChange(x.id)} style={s.cell} hitSlop={{ top: 4, bottom: 4 }} accessibilityRole="tab" accessibilityLabel={x.title} accessibilityState={{ selected: on }}
             accessibilityValue={count > 0 ? { text: `${count} đang chờ` } : undefined} testID={`space-${x.id}`}>
             <View>
-              <SpaceIcon space={x.id} size={22} active={on} />
+              <SpaceIcon space={x.id} size={18} active={on} />
               {count > 0 ? <View style={s.badge} testID={`space-badge-${x.id}`}><Text style={s.badgeText}>{Math.min(99, count)}</Text></View> : null}
             </View>
             <Text style={[s.label, on && s.labelOn]} numberOfLines={1}>{x.label}</Text>
@@ -89,8 +89,8 @@ const useStyles = makeStyles(({ t, glass, elevation }) => StyleSheet.create({
   fill: { flex: 1 },
   bar: { position: 'absolute', left: 0, right: 0, height: SWITCHER_HEIGHT, flexDirection: 'row', borderRadius: radius.lg, ...glass, ...elevation.floating },
   light: { position: 'absolute', top: 3, bottom: 3, borderRadius: radius.md, backgroundColor: t.tint },
-  cell: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 1 },
-  label: { ...typeScale.micro, color: t.muted, fontWeight: '700' },
+  cell: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 0 },
+  label: { ...typeScale.micro, fontSize: 10.5, lineHeight: 13, color: t.muted, fontWeight: '700' },
   labelOn: { color: t.ink, fontWeight: '900' },
   badge: { position: 'absolute', top: -4, right: -10, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 3, backgroundColor: t.danger, borderWidth: 1.5, borderColor: t.card, alignItems: 'center', justifyContent: 'center' },
   badgeText: { color: t.onPrimary, fontSize: 9, lineHeight: 11, fontWeight: '900' },

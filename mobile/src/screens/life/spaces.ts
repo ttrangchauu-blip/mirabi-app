@@ -8,7 +8,8 @@ export const SPACES: readonly { id: LifeSpace; label: string; title: string }[] 
   { id: 'friends', label: 'Bạn bè', title: 'Bạn bè' },
 ] as const;
 
-/** What the switcher takes under the safe area: every space starts its own content below this. */
-export const SWITCHER_HEIGHT = 50;
-export const SWITCHER_TOP = 6;
+/** What the switcher takes under the safe area: every space starts its own content below this. A thin bar, so the
+ * places themselves get the screen; its cells still take a 44-point touch with their hit slop. */
+export const SWITCHER_HEIGHT = 38;
+export const SWITCHER_TOP = 4;
 export const lifeTop = (insetTop: number) => insetTop + SWITCHER_TOP + SWITCHER_HEIGHT;
