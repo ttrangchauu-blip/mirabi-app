@@ -403,7 +403,8 @@ describe('the garden scene', () => {
     expect(screen.getByTestId('garden-world')).toBeTruthy();
     expect(screen.getAllByLabelText(/^Ô đất trống/)).toHaveLength(5);
     expect(screen.queryByText('Ô trống', { includeHiddenElements: true })).toBeNull(); // its (+) says it
-    expect(screen.getByText('Đang lớn', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.queryByText('Đang lớn', { includeHiddenElements: true })).toBeNull(); // how it grows is in its picture and its label, not a sign
+    expect(screen.getByLabelText(/^Hạt hoa cúc, Đang lớn/)).toBeTruthy();
   });
 
   it('a finger lands on one plot only, anywhere on it, whatever the phone', () => {
@@ -448,7 +449,7 @@ describe('the garden scene', () => {
       'POST /api/garden/plots/0/care': { status: 200, body: { cared: true, replayed: false, reason: null, garden: garden([daisy(0, { care: { water: { done: true, by: null, at: null }, tend: { done: false, by: null, at: null } } })], newer) } },
     });
     wrap(<GardenScreen user={USER as any} onOpenInventory={() => {}} />);
-    fireEvent.press(await screen.findByLabelText(/^Hạt hoa cúc, Đang lớn.*chạm để xem chi tiết$/));
+    fireEvent.press(await screen.findByLabelText(/^Hạt hoa cúc, Đang lớn.*chạm để chọn$/));
     fireEvent.press(await screen.findByLabelText('Tưới nước'));
     expect(await screen.findByTestId('garden-soil-wet')).toBeTruthy();
     resolveLate({ status: 200, body: garden([daisy(0)], older) });
@@ -467,7 +468,7 @@ describe('the garden scene', () => {
         'POST /api/garden/plots/0/care': () => new Promise((r) => { answer = r; }),
       });
       wrap(<GardenScreen user={USER as any} onOpenInventory={() => {}} />);
-      fireEvent.press(await screen.findByLabelText(/^Hạt hoa cúc, Đang lớn.*chạm để xem chi tiết$/));
+      fireEvent.press(await screen.findByLabelText(/^Hạt hoa cúc, Đang lớn.*chạm để chọn$/));
       fireEvent.press(await screen.findByLabelText('Tưới nước'));
       await act(async () => {});
       expect(screen.queryByTestId('garden-water-fx')).toBeNull();
@@ -574,7 +575,7 @@ describe('the exploration', () => {
       onOpenInventory={() => {}} onOpenQuests={() => {}} /></WeatherProvider></ConfirmProvider></ToastProvider>;
     render(tree(1));
     expect(await screen.findByTestId('weather-chip')).toBeTruthy();
-    expect(screen.getByTestId('living-pet-idle')).toBeTruthy();
+    expect(screen.getByTestId('walk-pet-idle')).toBeTruthy();
     expect(screen.queryByTestId('weather-rain')).toBeNull();
     expect(screen.getByLabelText(/Trời quang/)).toBeTruthy();
   });

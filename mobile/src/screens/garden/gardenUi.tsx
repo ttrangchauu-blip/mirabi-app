@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '../../components/Typography';
@@ -14,7 +14,8 @@ import { TierPill, timeLeft } from './tiers';
  * sheet take the theme's `tone`, so they read in light and dark. */
 export const CARE: Record<CareKind, { label: string; short: string; done: string; icon: IconName; color: string; bg: string; tone: Tone }> = {
   water: { label: 'Tưới nước', short: 'Tưới', done: 'Đã tưới', icon: 'water', color: '#1B6FA8', bg: '#DCEFFB', tone: 'sky' },
-  tend: { label: 'Chăm sóc', short: 'Chăm sóc', done: 'Đã chăm', icon: 'sparkles', color: '#8A5A00', bg: '#FFF1CC', tone: 'sun' },
+  // A leaf, not sparkles: sparkles over a plant say it is ready to harvest.
+  tend: { label: 'Chăm sóc', short: 'Chăm', done: 'Đã chăm', icon: 'leaf', color: '#2F7D32', bg: '#E3F5E6', tone: 'leaf' },
 };
 export const CARE_KINDS: CareKind[] = ['water', 'tend'];
 
@@ -77,22 +78,25 @@ export type Tool = { id: string; label: string; icon: IconName; color: string; b
 export const TOOL_HEIGHT = 36;
 const TOOL_SLOP = { top: 6, bottom: 6, left: 4, right: 4 };
 
-/** Icon + short label, small, so they leave the plots in view; a chosen tool is applied to the plots tapped next, tapped again it is put down. */
-export function ToolBar({ tools, active, onChange }: { tools: Tool[]; active: string | null; onChange: (id: string | null) => void }) {
+/** Icon + short label, small, so they leave the plots in view; a chosen tool is applied to the plots tapped next, tapped
+ * again it is put down. Each is as wide as its label needs, so four fit on a phone without cutting "Thu hoạch". On a
+ * narrow screen (`compact`) only the chosen one keeps its word, the others are round icons: no label is ever cut. */
+export function ToolBar({ tools, active, onChange, compact = false }: { tools: Tool[]; active: string | null; onChange: (id: string | null) => void; compact?: boolean }) {
   const { t, tones } = useTheme();
   const s = useStyles();
   return (
     <View style={s.tools} accessibilityRole="radiogroup">
       {tools.map((tool) => {
         const on = active === tool.id;
+        const bare = compact && !on;
         return (
           <Pressable key={tool.id} onPress={() => onChange(on ? null : tool.id)} disabled={tool.disabled} hitSlop={TOOL_SLOP} accessibilityRole="radio"
             accessibilityState={{ selected: on, disabled: !!tool.disabled }} accessibilityLabel={tool.label}
-            style={({ pressed }) => [s.tool, on && { backgroundColor: tool.color }, tool.disabled && s.toolOff, pressed && s.pressed]}>
+            style={({ pressed }) => [s.tool, bare && s.toolBare, on && { backgroundColor: tool.color }, tool.disabled && s.toolOff, pressed && s.pressed]}>
             <View style={[s.toolIcon, { backgroundColor: on ? '#FFFFFF33' : tool.tone ? tones[tool.tone].from : tool.bg }]}>
               <Ionicons name={tool.icon} size={13} color={on ? t.onPrimary : tool.tone ? tones[tool.tone].ink : tool.color} />
             </View>
-            <Text style={[s.toolText, on && s.toolTextOn]} numberOfLines={1}>{tool.label}</Text>
+            {bare ? null : <Text style={[s.toolText, on && s.toolTextOn]} numberOfLines={1}>{tool.label}</Text>}
           </Pressable>
         );
       })}
@@ -149,6 +153,70 @@ export function PlotDetail({ plot, actions, note, onAction }: { plot: PlantedPlo
   );
 }
 
+// ------------------------------------------------------------------------------------------------ the chosen plant's menu
+export type MenuAction = { id: string; /** For screen readers. */ label: string; /** On the chip. */ short: string;
+  /** Shown over an icon-only button while it is held. */ tip: string; icon: IconName; tone: Tone };
+
+/** What a plant can be given now, in the menu's order: water, tend, then the harvest. Done care (by anyone today) and a
+ * harvest not ready yet are left out rather than shown greyed. */
+export function plantActions(plot: PlantedPlot): Array<CareKind | 'harvest'> {
+  return [...CARE_KINDS.filter((k) => !careOf(plot, k).done), ...(isReady(plot) ? ['harvest' as const] : [])];
+}
+export const MENU: Record<CareKind | 'harvest', MenuAction> = {
+  water: { id: 'water', label: CARE.water.label, short: CARE.water.short, tip: 'Tưới nước', icon: CARE.water.icon, tone: CARE.water.tone },
+  tend: { id: 'tend', label: CARE.tend.label, short: CARE.tend.short, tip: 'Chăm sóc', icon: CARE.tend.icon, tone: CARE.tend.tone },
+  harvest: { id: 'harvest', label: 'Thu hoạch', short: 'Thu', tip: 'Thu hoạch', icon: 'basket', tone: 'sun' },
+};
+
+/** The garden is narrower than this (a small phone): the menu's actions are icons only. */
+export const ICON_ONLY_BELOW = 340;
+/** A chip's finger area around what it shows: 30 tall and 9 more above and below makes 48. */
+const CHIP_SLOP = { top: 9, bottom: 9, left: 3, right: 3 };
+const ICON_SLOP = { top: 8, bottom: 8, left: 4, right: 4 };
+
+/** The small card over a plant that was tapped: one line with its name and when it is ready, (i) for its detail, and under
+ * it the actions it can take now as small chips ("Tưới", "Chăm", "Thu"), or as icons alone when the garden is narrow
+ * (`iconOnly`), whose name shows while one is held. A control beside the plant, never wider than it needs: the plant and
+ * the garden stay the picture. While its request is out, the chips wait. */
+export function PlotMenu({ title, caption, actions, note, busy, iconOnly = false, onAction, onInfo }: { title: string; caption: string; actions: MenuAction[]; note?: string;
+  busy?: boolean; iconOnly?: boolean; onAction: (id: string) => void; onInfo: () => void }) {
+  const { t, tones } = useTheme();
+  const s = useStyles();
+  const [tip, setTip] = useState<string | null>(null);
+  useEffect(() => {
+    if (!tip) return;
+    const id = setTimeout(() => setTip(null), 1600);
+    return () => clearTimeout(id);
+  }, [tip]);
+  return (
+    <View style={s.menu} testID="garden-plot-menu">
+      <View style={s.menuHead}>
+        <Text style={s.menuLine} numberOfLines={1} accessibilityLiveRegion="polite" accessibilityLabel={`Đã chọn ${title}, ${caption}`}>
+          <Text style={s.menuTitle}>{title}</Text>{` · ${caption}`}
+        </Text>
+        <Pressable onPress={onInfo} hitSlop={14} accessibilityRole="button" accessibilityLabel={`Xem chi tiết ${title}`} style={({ pressed }) => [s.menuInfo, pressed && s.pressed]}>
+          <Ionicons name="information-circle-outline" size={17} color={t.muted} />
+        </Pressable>
+      </View>
+      {note ? <Text style={s.menuNote}>{note}</Text> : null}
+      {actions.length ? <View style={[s.menuActions, iconOnly && s.menuIcons]}>
+        {actions.map((a) => (
+          <View key={a.id}>
+            {iconOnly && tip === a.id ? <View pointerEvents="none" style={s.tip} testID={`garden-menu-tip-${a.id}`}><Text style={s.tipText} numberOfLines={1}>{a.tip}</Text></View> : null}
+            <Pressable onPress={() => { setTip(null); onAction(a.id); }} onLongPress={iconOnly ? () => setTip(a.id) : undefined} delayLongPress={350}
+              disabled={busy} hitSlop={iconOnly ? ICON_SLOP : CHIP_SLOP} accessibilityRole="button" accessibilityLabel={a.label}
+              accessibilityState={{ disabled: !!busy, busy: !!busy }} testID={`garden-menu-${a.id}`}
+              style={({ pressed }) => [iconOnly ? s.menuIcon : s.menuChip, { backgroundColor: tones[a.tone].from }, busy && s.dimmed, pressed && s.pressed]}>
+              <Ionicons name={a.icon} size={15} color={tones[a.tone].ink} />
+              {iconOnly ? null : <Text style={[s.menuChipText, { color: tones[a.tone].ink }]} numberOfLines={1}>{a.short}</Text>}
+            </Pressable>
+          </View>
+        ))}
+      </View> : null}
+    </View>
+  );
+}
+
 /** The care actions of a plant: done ones (by anyone today) stay listed but cannot be tapped. */
 export function careActions(plot: PlantedPlot, blocked?: string): PlotAction[] {
   return CARE_KINDS.map((k) => {
@@ -166,9 +234,10 @@ const useStyles = makeStyles(({ t, tones, dark }) => StyleSheet.create({
   stat: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   statText: { color: tones.leaf.ink, fontSize: 11, fontWeight: '700' },
   statWarn: { color: t.warning },
-  tools: { flexDirection: 'row', justifyContent: 'center', gap: 14 },
-  tool: { flex: 1, minWidth: 0, maxWidth: 104, height: TOOL_HEIGHT, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 4,
+  tools: { flexDirection: 'row', justifyContent: 'center', gap: 8 },
+  tool: { flexGrow: 1, flexShrink: 1, flexBasis: 'auto', minWidth: 0, maxWidth: 112, height: TOOL_HEIGHT, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 4,
     borderRadius: TOOL_HEIGHT / 2, backgroundColor: t.card, shadowColor: dark ? '#000000' : '#23452A', shadowOpacity: 0.16, shadowRadius: 5, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
+  toolBare: { flexGrow: 0, flexShrink: 0, width: TOOL_HEIGHT + 8, paddingHorizontal: 0 },
   toolOff: { backgroundColor: t.surfaceSecondary, opacity: 0.86, shadowOpacity: 0.06, elevation: 0 },
   toolIcon: { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   toolText: { flexShrink: 1, color: t.ink, fontSize: 12, fontWeight: '700' },
@@ -190,4 +259,20 @@ const useStyles = makeStyles(({ t, tones, dark }) => StyleSheet.create({
   action: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 4, borderTopWidth: 1, borderTopColor: t.tint },
   actionText: { flex: 1, color: t.ink, fontSize: 14, fontWeight: '700' },
   actionNote: { color: t.muted, fontSize: 11, fontWeight: '600' },
+  menu: { minWidth: 120, maxWidth: 280, paddingTop: 4, paddingBottom: 6, paddingHorizontal: 6, borderRadius: 14, backgroundColor: t.card, gap: 4,
+    shadowColor: dark ? '#000000' : '#23452A', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 8 },
+  menuHead: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 4, height: 20 },
+  menuLine: { flexShrink: 1, minWidth: 0, color: t.muted, fontSize: 11, lineHeight: 15, fontWeight: '600' },
+  menuTitle: { color: t.ink, fontSize: 11.5, fontWeight: '800' },
+  menuInfo: { width: 20, height: 20, marginLeft: 'auto', alignItems: 'center', justifyContent: 'center' },
+  menuNote: { color: t.muted, fontSize: 11, lineHeight: 15, fontWeight: '600', paddingLeft: 4, paddingBottom: 2 },
+  menuActions: { flexDirection: 'row', gap: 4 },
+  menuIcons: { gap: 8, paddingLeft: 2 },
+  // What a chip shows is small; CHIP_SLOP makes its finger area 48 tall.
+  menuChip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, height: 30, paddingLeft: 8, paddingRight: 10, borderRadius: 15 },
+  menuChipText: { fontSize: 11.5, lineHeight: 15, fontWeight: '800' },
+  menuIcon: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  // Over the card, so it never hides the plant's name.
+  tip: { position: 'absolute', bottom: 64, left: -24, right: -24, alignItems: 'center', zIndex: 2 },
+  tipText: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, overflow: 'hidden', backgroundColor: t.ink, color: t.card, fontSize: 11, lineHeight: 14, fontWeight: '700' },
 }));

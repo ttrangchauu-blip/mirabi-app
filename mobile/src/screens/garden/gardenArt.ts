@@ -1,3 +1,4 @@
+import { CROP_TOP } from './cropTops';
 import type { ImageSourcePropType } from 'react-native';
 
 type Stages = { day: ImageSourcePropType[]; night: ImageSourcePropType[] };
@@ -84,8 +85,13 @@ export const PLANT_FOOT = 0.79;
  * which are its sprout, young and ready pictures. A plant this app has no picture for grows as a seedling. */
 export function plantArt(plot: { item_id: string; art?: string; stage: number; stage_count?: number }, night = false) {
   const art = plot.art ?? ART_OF_SEED[plot.item_id] ?? 'seedling';
-  const five = plot.stage_count ? Math.max(0, Math.min(4, plot.stage)) : [1, 2, 4][Math.max(0, Math.min(2, plot.stage))];
-  return (CROPS[art] ?? CROPS.seedling)[night ? 'night' : 'day'][five];
+  return (CROPS[art] ?? CROPS.seedling)[night ? 'night' : 'day'][fiveStage(plot)];
+}
+const fiveStage = (plot: { stage: number; stage_count?: number }) => (plot.stage_count ? Math.max(0, Math.min(4, plot.stage)) : [1, 2, 4][Math.max(0, Math.min(2, plot.stage))]);
+/** Where the plant drawn in `plantArt` starts, as a share of its picture's height from the top: its leaves' top. */
+export function plantCrown(plot: { item_id: string; art?: string; stage: number; stage_count?: number }) {
+  const art = plot.art ?? ART_OF_SEED[plot.item_id] ?? 'seedling';
+  return (CROP_TOP[CROPS[art] ? art : 'seedling'] ?? CROP_TOP.seedling)[fiveStage(plot)] ?? 0.5;
 }
 /** The trees stand smaller on their plot once grown, so a crown in front doesn't hide the plant in the plot behind it. */
 const TREES = new Set(['cherry_blossom', 'golden_apple', 'crystal_tree', 'mist_tree', 'frost_tree', 'fire_tree', 'starlight_tree', 'light_tree',

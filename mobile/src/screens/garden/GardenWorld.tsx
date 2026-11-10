@@ -2,12 +2,10 @@ import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Image, type ImageSourcePropType, LayoutChangeEvent, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
 import { type Light, sunAt } from '../../components/daylight';
 import { Text } from '../../components/Typography';
 import type { CareKind, GardenPlot } from '../../inventory/types';
-import { radius } from '../../ui/design';
-import { makeStyles } from '../../ui/theme';
 import { useAtmosphere, useSameValue } from '../../world/atmosphere';
 import { useEased, useFrameWatch, useTravel, useWorldMotion } from '../../world/budget';
 import { ContactShadow, Hit, Plate } from '../../world/diorama';
@@ -15,18 +13,21 @@ import { Fireflies, Fog, LivingPet, type LivingPetHandle, Rain, Snow, Sway } fro
 import { EASE } from '../../world/motion';
 import { castBy, SkyBodies, Stars } from '../../world/sky';
 import { useWeather } from '../../world/weather';
-import { BED, BED_FRAME_TOP, BED_SOIL, BED_TALL, CLOUDS, plantArt, PLANT_FOOT, plantScale, PLANT_TALL, YARD, YARD_FENCE, YARD_FRONT, YARD_GATE_X, YARD_HILLTOP, YARD_LAWN, YARD_LAWN_X, YARD_POND_END, YARD_POND_RIGHT, YARD_RIDGE, YARD_SWAY, YARD_TALL } from './gardenArt';
-import { CARE, CARE_KINDS, careOf } from './gardenUi';
+import { BED, BED_FRAME_TOP, BED_SOIL, BED_TALL, CLOUDS, plantArt, plantCrown, PLANT_FOOT, plantScale, PLANT_TALL, YARD, YARD_FENCE, YARD_FRONT, YARD_GATE_X, YARD_HILLTOP, YARD_LAWN, YARD_LAWN_X, YARD_POND_END, YARD_POND_RIGHT, YARD_RIDGE, YARD_SWAY, YARD_TALL } from './gardenArt';
+import { careOf } from './gardenUi';
 import { tierOf } from './tiers';
 import { pctOrigin } from '../../ui/transformOrigin';
 
 /** A planting, a care or a harvest just confirmed by the server, played once on its plot. A harvest carries what was
  * picked and what the backend paid for it, since the plot is already empty when it plays. */
 export type GardenFx = { plot: number; kind: CareKind | 'plant' | 'harvest'; key: number;
-  harvest?: { item_id: string; art: string; exp: number; coins: number } };
+  harvest?: { item_id: string; art: string; exp: number; coins: number; /** The day's harvest EXP ran out: `exp` is less than the plant gives. */ capped?: boolean } };
 
 type Props = {
   plots: GardenPlot[]; busy: number | null;
+  /** Plots tapped while another action was out: they wait their turn, and show it. */ waiting?: readonly number[];
+  /** The plant tapped (one at a time), outlined, with `menu` floating over it. */ selected?: number | null; menu?: React.ReactNode;
+  /** A tap on the scene outside every plot (closes the menu). */ onPressScene?: () => void;
   /** Plots the chosen tool would act on (outlined). */ ready: (plot: GardenPlot) => boolean;
   labelFor: (plot: GardenPlot) => string; onPress: (plot: GardenPlot) => void;
   /** Points kept for what floats over the scene, at the top and the bottom. */ top: number; bottom: number;
@@ -134,7 +135,7 @@ function nextSpot({ lanes }: Paths, from: Spot): Spot {
  * the plots laid out on the ground. Each plot keeps the same tap, label and data as before. Everything drawn comes from the
  * server's state (what is planted, which stage, what was watered today); nothing here changes it.
  */
-export function GardenWorld({ plots, busy, ready, labelFor, onPress, top, bottom, pet, fx, children }: Props) {
+export function GardenWorld({ plots, busy, waiting = [], selected = null, menu, onPressScene, ready, labelFor, onPress, top, bottom, pet, fx, children }: Props) {
   const [size, setSize] = useState(FALLBACK);
   const { reading } = useWeather();
   const { hours, mood, light: c, night } = useAtmosphere(reading);
@@ -208,15 +209,21 @@ export function GardenWorld({ plots, busy, ready, labelFor, onPress, top, bottom
     return () => { live = false; if (timer) clearTimeout(timer); };
   }, [fx?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Each plot's last effect stays with it, so watering one plant and then the next never cuts the first one's water short.
+  const [effects, setEffects] = useState<Record<number, GardenFx>>({});
+  useEffect(() => { if (fx) setEffects((now) => (now[fx.plot]?.key === fx.key ? now : { ...now, [fx.plot]: fx })); }, [fx]);
+
+  const chosen = selected !== null && places[selected] && plots[selected] && !plots[selected].empty ? selected : null;
   return (
     <View style={s.fill} onLayout={onLayout} testID="garden-world">
       <ScrollView scrollEnabled={content > height + 1} bounces={false} overScrollMode="never" showsVerticalScrollIndicator={false} contentContainerStyle={{ height: content }}>
         <Backdrop width={width} top={top} yard={yard} horizon={horizon} c={c} hours={hours} cover={mood.cover} wind={mood.wind} />
+        {/* Under the pet and the plots: a tap on the grass, the sky or the pond. */}
+        {onPressScene ? <Pressable onPress={onPressScene} style={StyleSheet.absoluteFill} accessible={false} importantForAccessibility="no" testID="garden-scene-backdrop" /> : null}
         {pet && pet.level > 0 ? <LivingPet ref={petRef} pet={pet.id} level={pet.level} size={petSize} x={homeSpot.x} y={homeSpot.y} depth={depth} zIndex={petZ} shadow={{ dx: cast.dx, stretch: cast.stretch, opacity: c.shadow }} /> : null}
-        {plots.map((plot, i) => <PlotSpot key={plot.plot} plot={plot} place={places[i]} busy={busy === plot.plot} ready={ready(plot)} label={labelFor(plot)} onPress={onPress} wind={mood.wind} night={night}
-          fx={fx && fx.plot === plot.plot ? fx : null} />)}
-        {/* Above every plant, so a tall one in front never hides how the plant behind it is doing. The button's label says the same. */}
-        {plots.map((plot, i) => <PlotSign key={plot.plot} plot={plot} place={places[i]} />)}
+        {plots.map((plot, i) => <PlotSpot key={plot.plot} plot={plot} place={places[i]} busy={busy === plot.plot || waiting.includes(plot.plot)} ready={ready(plot)} selected={chosen === plot.plot}
+          label={labelFor(plot)} onPress={onPress} wind={mood.wind} night={night} fx={effects[plot.plot] ?? null} />)}
+        {chosen !== null && menu ? <MenuSpot key={chosen} plot={plots[chosen]} place={places[chosen]} width={width} top={top}>{menu}</MenuSpot> : null}
       </ScrollView>
       <Fireflies width={width} top={horizon} height={area * 0.8} strength={c.fireflies} />
       <Fog height={height} strength={mood.fog} top={0.2} />
@@ -317,15 +324,67 @@ function usePop(stage: number | null, delay = 0) {
   return pop;
 }
 
-function PlotSpot({ plot, place, busy, ready, label, onPress, wind, night, fx }: { plot: GardenPlot; place: ReturnType<typeof plotPlaces>[number]; busy: boolean; ready: boolean; label: string;
-  onPress: (plot: GardenPlot) => void; wind: number; night: boolean; fx: GardenFx | null }) {
+/** How far over its plot's feet a plant's leaves reach: its picture's top, less the air drawn above them (measured per
+ * picture, `plantCrown`). An empty plot: its soil. */
+function crownHeight(plot: GardenPlot, w: number) {
+  if (plot.empty) return w * BED_SOIL;
+  const plantH = w * PLANT_WIDE * plantScale(plot.art, plot.stage, plot.stage_count) * PLANT_TALL;
+  return w * BED_SOIL + plantH * (PLANT_FOOT - plantCrown(plot));
+}
+const plantTop = (plot: GardenPlot, place: ReturnType<typeof plotPlaces>[number]) => place.feet - crownHeight(plot, place.w);
+
+/** The chosen plant's menu, over its leaves; under its bed when there is no room above (the first row on a short phone),
+ * and never past the scene's edges. It is measured once drawn: until then a usual size. */
+function MenuSpot({ plot, place, width, top, children }: { plot: GardenPlot; place: ReturnType<typeof plotPlaces>[number]; width: number; top: number; children: React.ReactNode }) {
+  const { animate } = useWorldMotion();
+  const [size, setSize] = useState({ w: 220, h: 100 });
+  const appear = useRef(new Animated.Value(animate ? 0 : 1)).current;
+  useEffect(() => {
+    if (!animate) { appear.setValue(1); return; }
+    const run = Animated.timing(appear, { toValue: 1, duration: 170, easing: EASE.land, useNativeDriver: true });
+    run.start();
+    return () => run.stop();
+  }, [animate, appear]);
+  const above = plantTop(plot, place) - size.h - 6;
+  const below = above < top + 4;
+  const y = below ? place.feet + 4 : above;
+  const x = Math.min(Math.max(8, place.x - size.w / 2), width - size.w - 8);
+  const notch = Math.min(Math.max(16, place.x - x), size.w - 16);
+  return (
+    <Animated.View onLayout={(e) => { const { width: w, height: h } = e.nativeEvent.layout; setSize((was) => (was.w === w && was.h === h ? was : { w, h })); }}
+      style={[s.menuSpot, { left: x, top: y, maxWidth: width - 16, opacity: appear, transformOrigin: pctOrigin((notch / size.w) * 100, below ? 0 : 100),
+        transform: [{ scale: appear.interpolate({ inputRange: [0, 1], outputRange: [0.86, 1] }) }] }]}>
+      {children}
+    </Animated.View>
+  );
+}
+
+/** A chosen plant gives a little bounce, as if it noticed. */
+function useNoticed(selected: boolean) {
+  const { animate } = useWorldMotion();
+  const bounce = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!selected || !animate) return;
+    bounce.setValue(0);
+    const run = Animated.timing(bounce, { toValue: 1, duration: 420, easing: (x) => x, useNativeDriver: true });
+    run.start();
+    return () => run.stop();
+  }, [selected, animate, bounce]);
+  return bounce.interpolate({ inputRange: [0, 0.35, 0.7, 1], outputRange: [1, 1.07, 0.98, 1] });
+}
+
+function PlotSpot({ plot, place, busy, ready, selected, label, onPress, wind, night, fx }: { plot: GardenPlot; place: ReturnType<typeof plotPlaces>[number]; busy: boolean; ready: boolean;
+  selected: boolean; label: string; onPress: (plot: GardenPlot) => void; wind: number; night: boolean; fx: GardenFx | null }) {
   const art = plot.empty ? null : plantArt(plot, night);
   const ripe = !plot.empty && (plot.ready ?? plot.grown);
   // The seed lands first, then the sprout comes up.
   const pop = usePop(plot.empty ? null : plot.stage, fx?.kind === 'plant' ? SEED_LANDS : 0);
   const { w, h, pitch } = place;
   const plantW = w * PLANT_WIDE * (plot.empty ? 1 : plantScale(plot.art, plot.stage, plot.stage_count)), plantH = plantW * PLANT_TALL;
-  const plus = Math.round(w * 0.26);
+  // Small and soft: it says "plant here" without taking the eye from the plants. The whole plot takes the finger.
+  const plus = Math.round(Math.max(14, w * 0.15));
+  const noticed = useNoticed(selected);
+  const thirsty = !plot.empty && !ripe && !careOf(plot, 'water').done;
   // Taller plants bend more, and no two take the same time.
   const depth = plot.empty ? 0 : 1.6 + (plot.stage / Math.max(1, (plot.stage_count ?? 3) - 1)) * 1.8;
   return (
@@ -336,54 +395,76 @@ function PlotSpot({ plot, place, busy, ready, label, onPress, wind, night, fx }:
           <ContactShadow width={w * 1.06} height={w * BED_TALL} opacity={night ? 0.45 : 0.28} style={[s.bed, { left: -w * 0.03, bottom: -w * 0.025 }]} />
           <Image source={BED.dry[night ? 'night' : 'day']} resizeMode="stretch" fadeDuration={0} accessibilityIgnoresInvertColors style={[s.bed, { width: w, height: w * BED_TALL }]} />
           {plot.empty ? null : <Moist wet={careOf(plot, 'water').done} w={w} night={night} />}
-          {ready ? <View style={[s.readyRing, { width: w * 0.72, height: w * 0.27, left: w * 0.14, bottom: w * (BED_SOIL - 0.135), borderRadius: w * 0.13 }]} testID={`garden-plot-${plot.plot}-ready`} /> : null}
+          {selected ? <View style={[s.selectedRing, { width: w * 0.8, height: w * 0.3, left: w * 0.1, bottom: w * (BED_SOIL - 0.15), borderRadius: w * 0.15 }]} testID={`garden-plot-${plot.plot}-selected`} />
+            : ready ? <View style={[s.readyRing, { width: w * 0.72, height: w * 0.27, left: w * 0.14, bottom: w * (BED_SOIL - 0.135), borderRadius: w * 0.13 }]} testID={`garden-plot-${plot.plot}-ready`} /> : null}
           {art ? (
             <Animated.View style={[s.plantWrap, { width: plantW, height: plantH, left: (w - plantW) / 2, bottom: w * BED_SOIL - plantH * (1 - PLANT_FOOT), transformOrigin: pctOrigin(50, PLANT_FOOT * 100), transform: [
               { scaleY: pop.interpolate({ inputRange: [0, 1], outputRange: [0.18, 1] }) },
               { scaleX: pop.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1] }) },
             ] }]}>
-              <Sway wind={wind} depth={depth} ms={2100 + (plot.plot * 397) % 1300} rest={[0, 900]} style={s.fillWidth}>
-                <Image source={art} resizeMode="stretch" fadeDuration={0} accessibilityIgnoresInvertColors style={s.fillWidth} />
-              </Sway>
+              <Animated.View style={[s.fillWidth, { transformOrigin: pctOrigin(50, PLANT_FOOT * 100), transform: [{ scale: noticed }] }]}>
+                <Sway wind={wind} depth={depth} ms={2100 + (plot.plot * 397) % 1300} rest={[0, 900]} style={s.fillWidth}>
+                  <Image source={art} resizeMode="stretch" fadeDuration={0} accessibilityIgnoresInvertColors style={s.fillWidth} />
+                </Sway>
+              </Animated.View>
             </Animated.View>
-          ) : <>
-            <Svg width={w * 0.56} height={w * 0.2} style={[s.bed, { left: w * 0.22, bottom: w * (BED_SOIL - 0.1) }]}>
-              <Rect x={1} y={1} width={w * 0.56 - 2} height={w * 0.2 - 2} rx={w * 0.05} fill="none" stroke="#FFFFFF" strokeOpacity={0.62} strokeWidth={1.1} strokeDasharray="4 3" />
-            </Svg>
-            <View style={[s.bed, { left: (w - plus) / 2, bottom: w * BED_SOIL - plus / 2 }]}><Ionicons name={ready ? 'add-circle' : 'add-circle-outline'} size={plus} color="#FFFFFF" /></View>
-          </>}
-          {ripe && !plot.empty ? <ReadyGlint w={w} color={tierOf(plot.tier).dot} seed={plot.plot} /> : null}
+          ) : <View style={[s.bed, { left: (w - plus) / 2, bottom: w * BED_SOIL - plus / 2, opacity: ready ? 0.95 : 0.55 }]} testID={`garden-plot-${plot.plot}-plus`}>
+            <Ionicons name={ready ? 'add-circle' : 'add'} size={plus} color="#FFFFFF" />
+          </View>}
+          {ripe && !plot.empty ? <ReadyGlint w={w} crown={w * BED_TALL - crownHeight(plot, w)} tier={tierOf(plot.tier).dot} seed={plot.plot} testID={`garden-plot-${plot.plot}-harvestable`} /> : null}
+          {thirsty ? <Thirsty w={w} testID={`garden-plot-${plot.plot}-thirsty`} /> : null}
           {fx?.kind === 'plant' ? <SeedFx key={fx.key} w={w} /> : null}
           {fx?.kind === 'harvest' && fx.harvest ? <HarvestFx key={fx.key} w={w} night={night} harvest={fx.harvest} /> : null}
           {fx?.kind === 'water' ? <WaterFx key={fx.key} w={w} /> : null}
           {fx?.kind === 'tend' ? <TendFx key={fx.key} w={w} /> : null}
-          {plot.empty ? null : <View style={[s.badges, { bottom: w * BED_FRAME_TOP - 12 }]}>
-            {CARE_KINDS.filter((k) => careOf(plot, k).done).map((k) => <View key={k} style={[s.badge, { backgroundColor: CARE[k].bg }]}><Ionicons name={CARE[k].icon} size={10} color={CARE[k].color} /></View>)}
-          </View>}
-          {busy ? <ActivityIndicator style={StyleSheet.absoluteFill} color="#FFFFFF" /> : null}
+          {busy ? <ActivityIndicator style={StyleSheet.absoluteFill} color="#FFFFFF" testID={`garden-plot-${plot.plot}-busy`} /> : null}
         </View>
       </Hit>
     </View>
   );
 }
 
-/** How a plant is doing, on one small line at the foot of its plot, with a dot of its tier's colour. A ready plant says
- * "Thu hoạch" in gold. An empty plot needs no words: its (+) says it. */
-function PlotSign({ plot, place }: { plot: GardenPlot; place: ReturnType<typeof plotPlaces>[number] }) {
-  const sign = useSignStyles();
-  if (plot.empty) return null;
-  const { w } = place;
-  const ripe = plot.ready ?? plot.grown;
-  return <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[s.signSpot, { left: place.x - w / 2, top: place.feet - 16, width: w }]}>
-    <View style={[sign.sign, ripe && s.signReady]} testID={ripe ? `garden-plot-${plot.plot}-harvestable` : undefined}>
-      {ripe ? <Ionicons name="basket" size={10} color="#7A4E00" /> : <View style={[s.tierDot, { backgroundColor: tierOf(plot.tier).dot }]} />}
-      <Text style={[sign.signStage, ripe && s.signStageReady]} numberOfLines={1}>{ripe ? 'Thu hoạch' : plot.stage_label}</Text>
-    </View>
+/** A plant not watered today: a small drop by its leaves (its soil is dry too). Hidden on a ready plant, whose sparkle
+ * says more. No words. */
+function Thirsty({ w, testID }: { w: number; testID?: string }) {
+  const size = Math.round(Math.min(15, Math.max(10, w * 0.11)));
+  return <View pointerEvents="none" style={[s.bed, { left: w * 0.76, bottom: w * (BED_SOIL + 0.06) }]} testID={testID}>
+    <Svg width={size} height={size * 1.3} viewBox="0 0 14 18">
+      <Path d="M7 1.2C5 4 1.6 7.9 1.6 11.4a5.4 5.4 0 0 0 10.8 0C12.4 7.9 9 4 7 1.2Z" fill="#6CC4F2" stroke="#FFFFFF" strokeWidth={1.5} strokeLinejoin="round" />
+      <Path d="M4.6 11.6a2.6 2.6 0 0 0 1.8 2.6" stroke="#FFFFFF" strokeOpacity={0.8} strokeWidth={1.2} strokeLinecap="round" fill="none" />
+    </Svg>
   </View>;
 }
 
-/** A ready plant: two small sparkles of its tier's colour come and go above it, never in step with its neighbours. No halo. */
-function ReadyGlint({ w, color, seed }: { w: number; color: string; seed: number }) {
+const NOTE = {
+  water: { pill: '#DCEFFB', ink: '#155E8E' }, tend: { pill: '#E3F5E6', ink: '#1F6A2E' },
+  coins: { pill: '#FFF1BF', ink: '#7A4E00' }, exp: { pill: '#E3F5E6', ink: '#1F6A2E' }, spent: { pill: '#ECEFF2', ink: '#56616B' },
+} as const;
+
+/** A short line floating up from a plot after something done there ("+ chăm sóc", "+40 xu"), then gone. Still, and
+ * briefly, when motion is reduced. */
+function FloatNote({ w, text, tone, delay = 0, rise = 0 }: { w: number; text: string; tone: keyof typeof NOTE; delay?: number; rise?: number }) {
+  const { animate } = useWorldMotion();
+  const run = useRef(new Animated.Value(0)).current;
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    if (!animate) { const id = setTimeout(() => setGone(true), 2200); return () => clearTimeout(id); }
+    const anim = Animated.timing(run, { toValue: 1, duration: 1500, delay, easing: (x) => x, useNativeDriver: true });
+    anim.start();
+    return () => anim.stop();
+  }, [animate, run, delay]);
+  if (gone) return null;
+  const moving = animate ? { opacity: run.interpolate({ inputRange: [0, 0.15, 0.75, 1], outputRange: [0, 1, 1, 0] }),
+    transform: [{ translateY: run.interpolate({ inputRange: [0, 1], outputRange: [8, -w * 0.32] }) }] } : null;
+  return <Animated.View style={[s.gain, { top: -w * 0.1 - rise }, moving]}>
+    <View style={[s.gainPill, { backgroundColor: NOTE[tone].pill }]}><Text style={[s.gainText, { color: NOTE[tone].ink }]} numberOfLines={1}>{text}</Text></View>
+  </Animated.View>;
+}
+
+/** A ready plant: three small sparkles twinkle at its crown, gold, white and its tier's colour, never all out at once and
+ * never in step with its neighbours. The one sign of "ready": no halo, no label. `crown` is where its leaves start, from
+ * the top of its bed. */
+function ReadyGlint({ w, crown, tier, seed, testID }: { w: number; crown: number; tier: string; seed: number; testID?: string }) {
   const { animate } = useWorldMotion();
   const run = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -392,10 +473,13 @@ function ReadyGlint({ w, color, seed }: { w: number; color: string; seed: number
     loop.start();
     return () => loop.stop();
   }, [animate, run, seed]);
-  const spots = [[0.2, -0.5, 11, [0, 1, 0, 0]], [0.7, -0.74, 9, [0, 0, 1, 0]]] as const;
-  return <View pointerEvents="none" style={StyleSheet.absoluteFill} testID="garden-ready-glint">
-    {spots.map(([fx, fy, px, out], i) => (
-      <Animated.View key={i} style={{ position: 'absolute', left: fx * w, top: fy * w, opacity: animate ? run.interpolate({ inputRange: [0, 0.25, 0.5, 1], outputRange: [...out] }) : 0.85 }}>
+  const big = Math.round(Math.max(13, w * 0.15)), small = Math.round(big * 0.72);
+  // [across, from the crown, size, colour, its twinkle over one loop]: each one's low point is another's high one.
+  const spots = [[0.66, -0.06, big, '#FFD54A', [1, 0.35, 0.5, 1]], [0.2, 0.08, small, '#FFFFFF', [0.4, 1, 0.4, 0.4]], [0.46, -0.16, small, tier, [0.3, 0.3, 1, 0.3]]] as const;
+  return <View pointerEvents="none" style={StyleSheet.absoluteFill} testID={testID}>
+    {spots.map(([fx, fy, px, color, out], i) => (
+      <Animated.View key={i} style={{ position: 'absolute', left: fx * w - px / 2, top: crown + fy * w - px / 2, opacity: animate ? run.interpolate({ inputRange: [0, 0.33, 0.66, 1], outputRange: [...out] }) : 0.9,
+        transform: animate ? [{ scale: run.interpolate({ inputRange: [0, 0.33, 0.66, 1], outputRange: out.map((o) => 0.75 + o * 0.3) }) }] : undefined }}>
         <Ionicons name="sparkles" size={px} color={color} />
       </Animated.View>
     ))}
@@ -413,21 +497,20 @@ function HarvestFx({ w, night, harvest }: { w: number; night: boolean; harvest: 
     anim.start();
     return () => anim.stop();
   }, [animate, run]);
-  if (!animate) return null;
+  // What the backend paid, EXP first; no EXP line once the day's harvest EXP is used up.
+  // EXP always has its line, even at 0: a missing line reads as EXP lost. Under the day's cap it says so.
+  const lines = [{ text: `+${harvest.exp} EXP${harvest.capped ? ' · đủ EXP hôm nay' : ''}`, tone: harvest.exp > 0 ? 'exp' as const : 'spent' as const },
+    { text: `+${harvest.coins} xu`, tone: 'coins' as const }];
+  const gains = lines.map((line, i) => <FloatNote key={line.text} w={w} text={line.text} tone={line.tone} delay={480 + i * 130} rise={i * 22} />);
+  if (!animate) return <View pointerEvents="none" style={StyleSheet.absoluteFill} testID="garden-harvest-fx">{gains}</View>;
   const plantW = w * PLANT_WIDE * plantScale(harvest.art, 4, 5), plantH = plantW * PLANT_TALL;
   const picture = plantArt({ item_id: harvest.item_id, art: harvest.art, stage: 4, stage_count: 5 }, night);
-  const lines = [`+${harvest.coins} xu`, ...(harvest.exp > 0 ? [`+${harvest.exp} EXP`] : [])];
   return <View pointerEvents="none" style={StyleSheet.absoluteFill} testID="garden-harvest-fx">
     <Animated.Image source={picture} resizeMode="stretch" fadeDuration={0} style={{ position: 'absolute', width: plantW, height: plantH, left: (w - plantW) / 2,
       bottom: w * BED_SOIL - plantH * (1 - PLANT_FOOT), opacity: run.interpolate({ inputRange: [0, 0.35, 0.6, 1], outputRange: [1, 1, 0, 0] }),
       transform: [{ translateY: run.interpolate({ inputRange: [0, 0.12, 0.6, 1], outputRange: [0, 6, -w * 0.5, -w * 0.5] }) },
         { scale: run.interpolate({ inputRange: [0, 0.12, 0.6, 1], outputRange: [1, 1.04, 0.55, 0.55] }) }] }} />
-    {lines.map((text, i) => (
-      <Animated.View key={text} style={[s.gain, { top: -w * 0.1 - i * 20, opacity: run.interpolate({ inputRange: [0, 0.3 + i * 0.08, 0.45 + i * 0.08, 0.9, 1], outputRange: [0, 0, 1, 1, 0] }),
-        transform: [{ translateY: run.interpolate({ inputRange: [0, 1], outputRange: [10, -w * 0.32] }) }] }]}>
-        <View style={[s.gainPill, i === 0 ? s.gainCoins : s.gainExp]}><Text style={[s.gainText, i === 0 ? s.gainTextCoins : s.gainTextExp]}>{text}</Text></View>
-      </Animated.View>
-    ))}
+    {gains}
   </View>;
 }
 
@@ -473,8 +556,10 @@ function WaterFx({ w }: { w: number }) {
     anim.start();
     return () => anim.stop();
   }, [animate, run]);
-  if (!animate) return null;
+  const note = <FloatNote w={w} text="+ chăm sóc" tone="water" delay={700} />;
+  if (!animate) return <View pointerEvents="none" style={StyleSheet.absoluteFill} testID="garden-water-fx">{note}</View>;
   return <View pointerEvents="none" style={StyleSheet.absoluteFill} testID="garden-water-fx">
+    {note}
     <Animated.View style={{ position: 'absolute', left: w * 0.62, top: -w * 0.42, opacity: run.interpolate({ inputRange: [0, 0.1, 0.86, 1], outputRange: [0, 1, 1, 0] }), transformOrigin: '20% 80%', transform: [
       { translateY: run.interpolate({ inputRange: [0, 0.12, 0.86, 1], outputRange: [10, -4, -4, -10] }) },
       { rotate: run.interpolate({ inputRange: [0, 0.12, 0.2, 0.78, 0.88, 1], outputRange: ['6deg', '10deg', '-34deg', '-34deg', '0deg', '0deg'] }) },
@@ -500,7 +585,7 @@ function WaterFx({ w }: { w: number }) {
   </View>;
 }
 
-/** Tending: a little sparkle rises around the plant. */
+/** Tending: a few small leaves rise around the plant (not sparkles: those say a plant is ready). */
 function TendFx({ w }: { w: number }) {
   const { animate } = useWorldMotion();
   const run = useRef(new Animated.Value(0)).current;
@@ -510,12 +595,14 @@ function TendFx({ w }: { w: number }) {
     anim.start();
     return () => anim.stop();
   }, [animate, run]);
-  if (!animate) return null;
+  const note = <FloatNote w={w} text="+ chăm sóc" tone="tend" delay={250} />;
+  if (!animate) return <View pointerEvents="none" style={StyleSheet.absoluteFill} testID="garden-tend-fx">{note}</View>;
   return <View pointerEvents="none" style={StyleSheet.absoluteFill} testID="garden-tend-fx">
+    {note}
     {[[0.2, 0.2, 12], [0.76, 0.12, 14], [0.5, -0.08, 16], [0.34, -0.2, 10]].map(([fx, fy, px], i) => (
       <Animated.View key={i} style={{ position: 'absolute', left: fx * w, top: fy * w, opacity: run.interpolate({ inputRange: [0, 0.2, 1], outputRange: [0, 1, 0] }),
         transform: [{ translateY: run.interpolate({ inputRange: [0, 1], outputRange: [8, -w * 0.2] }) }, { scale: run.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0.4, 1.1, 0.8] }) }] }}>
-        <Ionicons name="sparkles" size={px} color="#F7C53F" />
+        <Ionicons name="leaf" size={px} color={i % 2 ? '#7FC24F' : '#4FA33F'} />
       </Animated.View>
     ))}
   </View>;
@@ -528,30 +615,16 @@ const s = StyleSheet.create({
   plot: { position: 'absolute' },
   bedSpot: { position: 'absolute', bottom: 0 },
   bed: { position: 'absolute', left: 0, bottom: 0 },
-  readyRing: { position: 'absolute', borderWidth: 2.5, borderColor: '#FFFFFF', backgroundColor: 'rgba(255,255,255,0.08)' },
+  readyRing: { position: 'absolute', borderWidth: 2, borderColor: 'rgba(255,255,255,0.9)', backgroundColor: 'rgba(255,255,255,0.08)' },
+  selectedRing: { position: 'absolute', borderWidth: 3, borderColor: '#FFFFFF', backgroundColor: 'rgba(255,255,255,0.24)',
+    shadowColor: '#FFFFFF', shadowOpacity: 0.9, shadowRadius: 6, shadowOffset: { width: 0, height: 0 } },
+  menuSpot: { position: 'absolute', zIndex: 300, elevation: 8 },
   plantWrap: { position: 'absolute' },
-  badges: { position: 'absolute', right: '6%', flexDirection: 'row', gap: 2 },
-  badge: { width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  signSpot: { position: 'absolute', alignItems: 'center', zIndex: 100 },
-  signReady: { backgroundColor: '#FFE59A' },
-  signStageReady: { color: '#6B4300', fontWeight: '800' },
-  tierDot: { width: 6, height: 6, borderRadius: 3 },
-  gain: { position: 'absolute', left: -20, right: -20, alignItems: 'center' },
+  gain: { position: 'absolute', left: -48, right: -48, alignItems: 'center' },
   gainPill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10 },
-  gainCoins: { backgroundColor: '#FFF1BF' },
-  gainExp: { backgroundColor: '#E3F5E6' },
   gainText: { fontSize: 12, lineHeight: 16, fontWeight: '900' },
-  gainTextCoins: { color: '#7A4E00' },
-  gainTextExp: { color: '#1F6A2E' },
   seedDrop: { position: 'absolute', width: 5, height: 7, borderRadius: 3, backgroundColor: '#5A3A1E' },
   soilPuff: { position: 'absolute', width: 10, height: 5, borderRadius: 5, backgroundColor: '#C99A68' },
   waterDrop: { position: 'absolute', width: 3.5, height: 7, borderRadius: 3, backgroundColor: '#8ED3F2' },
   waterRing: { position: 'absolute', width: 14, height: 6, borderRadius: 7, borderWidth: 1.2, borderColor: '#BFE8FA' },
 });
-
-/** A plant's sign is a label over the scene: the theme's glass and ink, so it reads in light and dark (the scene's own
- * art and effects above stay as drawn; a ripe plant's gold sign too). */
-const useSignStyles = makeStyles(({ t }) => StyleSheet.create({
-  sign: { maxWidth: '100%', flexDirection: 'row', gap: 3, paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.sm - 4, backgroundColor: t.glass, alignItems: 'center' },
-  signStage: { fontSize: 10, lineHeight: 13, fontWeight: '700', color: t.ink, flexShrink: 1 },
-}));

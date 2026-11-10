@@ -1,21 +1,20 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Image, Pressable, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, AppState, BackHandler, Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Path } from 'react-native-svg';
 import { ApiError, newIdempotencyKey } from '../../api/client';
 import type { User } from '../../auth/AuthContext';
 import { Text } from '../../components/Typography';
 import { gardenCache, inventoryApi } from '../../inventory/api';
-import type { CareKind, GardenData, GardenPlot, Harvest, InventoryItem, PlantedPlot, Seed as OwnedSeed } from '../../inventory/types';
+import type { CareKind, GardenData, GardenPlot, InventoryItem, PlantedPlot, Seed as OwnedSeed } from '../../inventory/types';
 import { formatNumber } from '../../ui/kit';
 import { useToast } from '../../ui/Toast';
 import { makeStyles, useTheme } from '../../ui/theme';
 import { ErrorState, LoadingState, OptionRow, OptionSheet } from '../together/ui';
 import { GardenWorld, type GardenFx } from './GardenWorld';
-import { readyArt } from './gardenArt';
 import { GardenShop } from './GardenShop';
-import { CARE, careActions, careOf, careText, isReady, planted, PlotDetail, readyText, TOOL_HEIGHT, ToolBar, type Tool, useNextStage } from './gardenUi';
-import { duration, TierPill } from './tiers';
+import { CARE, careOf, careText, ICON_ONLY_BELOW, isReady, MENU, planted, plantActions, PlotDetail, PlotMenu, type PlotAction, readyText, TOOL_HEIGHT, ToolBar, type Tool, useNextStage } from './gardenUi';
+import { duration } from './tiers';
 
 type Seed = Pick<InventoryItem, 'id' | 'variant'>;
 type Props = { user: User; onOpenInventory: () => void;
@@ -26,7 +25,10 @@ type Props = { user: User; onOpenInventory: () => void;
   /** Out on its walk: says so, or an empty yard looks like something is wrong. */ petWalking?: boolean;
   /** Changes when a walk's gifts were received: the seeds on show may be old. */ version?: number;
   /** Coins or EXP changed here (a purchase, a harvest): the app reads the user's numbers again. */ onRewarded?: () => void };
-type ToolId = 'plant' | CareKind;
+/** The quick modes of the tool bar: each acts on every plot tapped next, until it is put down. */
+type ToolId = 'plant' | CareKind | 'harvest';
+/** One tap's worth of work for the backend. */
+type Job = { kind: 'plant'; plot: number; seed: Seed } | { kind: CareKind | 'harvest'; plot: number };
 
 /** The row with the coins, the seeds and the shop under the switcher, the one hint and the tools: what the scene keeps free for them, always the same, so a plot never moves. */
 const SEED_CARD = 34;
@@ -36,8 +38,24 @@ const DOCK = 8 + TOOL_HEIGHT + 8 + 26 + 8;
 function toolOff(id: ToolId, data: GardenData, offline: boolean) {
   if (offline) return true;
   if (id === 'plant') return !data.seeds.length || !data.plots.some((p) => p.empty);
+  if (id === 'harvest') return !planted(data.plots).some(isReady);
   return !planted(data.plots).some((p) => !careOf(p, id).done);
 }
+/** Whether the plot is one the tool would act on (outlined in the scene). */
+function targetOf(tool: ToolId | null, plot: GardenPlot, seed: boolean) {
+  if (plot.empty) return tool === 'plant' && seed;
+  if (tool === 'harvest') return isReady(plot);
+  return (tool === 'water' || tool === 'tend') && !careOf(plot, tool).done;
+}
+/** Whether a waiting tap still makes sense in the garden as the last answer left it (one before it may have changed that). */
+function stillValid(job: Job, garden: GardenData) {
+  const plot = garden.plots[job.plot];
+  if (!plot) return false;
+  if (job.kind === 'plant') return plot.empty && garden.seeds.some((x) => sameSeed(job.seed, x) && x.available > 0);
+  if (plot.empty) return false;
+  return job.kind === 'harvest' ? isReady(plot) : !careOf(plot, job.kind).done;
+}
+const sameJob = (a: Job, b: Job) => a.plot === b.plot && a.kind === b.kind;
 
 const Sprout = () => <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><Svg width={20} height={20} viewBox="0 0 24 24">
   <Path d="M12 21V11" stroke="#6B4A2B" strokeWidth={2.2} strokeLinecap="round" />
@@ -54,15 +72,21 @@ const seedLine = (x: OwnedSeed) => [x.plant?.tier_label ?? x.rarity_label, x.pla
   x.plant ? `+${x.plant.harvest_exp} EXP · +${x.plant.harvest_coins} xu` : null, `còn ${x.available}`].filter(Boolean).join(' · ');
 /** Newer or as new: an answer that left the server before the one on screen must not bring the older garden back. */
 const notOlder = (shown: GardenData | null, next: GardenData) => !shown?.server_now || !next.server_now || Date.parse(next.server_now) >= Date.parse(shown.server_now);
+const say = (text: string) => { void AccessibilityInfo.announceForAccessibility?.(text); };
 
 /**
- * Vườn nhà, one of the four places of Cuộc sống Mirabi: the garden scene (GardenWorld), with the coins, the number of
- * seeds and the seed shop over its sky and the tools (Trồng, Tưới, Chăm sóc) on the grass. A friend's garden opens from
- * Bạn bè. A chosen tool acts on the plots tapped next; with none, a tap opens the seeds or the plant's detail, where a
- * ready plant is harvested. A seed leaves the inventory only once the backend has planted it, one action runs at a time
- * however fast the taps come, and each keeps its request id until the backend answers, so a retry never plants, waters or
- * pays twice. Plants grow by themselves in real time; what a harvest gives is the backend's answer, shown after it, never
- * before. Offline it shows the last garden the server confirmed, and changes wait.
+ * Vườn nhà, one of the four places of Cuộc sống Mirabi: the garden scene (GardenWorld) first, with the coins, the
+ * seeds and the shop over its sky and the tools on the grass. Three ways of being in it:
+ * - looking: the plants only, and how they are doing shown in the scene, not in words: a small drop by a plant not
+ *   watered today, sparkles over a ready one, a small (+) on an empty plot. A tap on an empty plot opens the seeds.
+ * - one plant: a tap on it outlines it and opens a small menu over it with only what it can take now (Tưới, Chăm,
+ *   Thu hoạch) and its detail. One plant at a time; a tap elsewhere closes it.
+ * - a tool (Trồng, Tưới, Chăm, Thu hoạch): every plot it can act on is outlined, and each tap acts at once, no menu;
+ *   "Xong" or the tool again puts it down.
+ * Every tap goes to the backend in turn, in the order it came: taps made while one is out wait (their plot says so),
+ * none is lost and none is sent twice. Each keeps its request id until the backend answers, so a retry never plants,
+ * waters or pays twice. What it did plays on its plot once the backend says so, with what the backend paid floating up,
+ * never before. Offline it shows the last garden the server confirmed, and changes wait.
  */
 export function GardenScreen(props: Props) {
   return <MyGarden {...props} />;
@@ -78,7 +102,13 @@ function MyGarden({ user, onOpenInventory, onOpenExplore, initialSeed = null, to
   const [error, setError] = useState<unknown>(null);
   const [tool, setTool] = useState<ToolId | null>(initialSeed ? 'plant' : null);
   const [seed, setSeed] = useState<Seed | null>(initialSeed);
+  // The one plant whose menu is open.
+  const [selected, setSelected] = useState<number | null>(null);
+  // How wide the garden is: a narrow one shows the menu's actions as icons alone.
+  const [wide, setWide] = useState(390);
+  // The plot whose request is out, and the ones tapped since, in turn.
   const [busy, setBusy] = useState<number | null>(null);
+  const [waiting, setWaiting] = useState<number[]>([]);
   // An empty plot waiting for a seed to be chosen, or the plant whose detail is open.
   const [choosing, setChoosing] = useState<number | null>(null);
   const [detail, setDetail] = useState<number | null>(null);
@@ -86,17 +116,14 @@ function MyGarden({ user, onOpenInventory, onOpenExplore, initialSeed = null, to
   const [pickingSeed, setPickingSeed] = useState(false);
   const [gettingSeeds, setGettingSeeds] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
-  // What the last harvest gave, as the backend paid it.
-  const [reward, setReward] = useState<Harvest | null>(null);
-  useEffect(() => {
-    if (!reward) return;
-    const id = setTimeout(() => setReward(null), 3600);
-    return () => clearTimeout(id);
-  }, [reward]);
   // One request id per plot and action, kept until the backend answers, so a retry never plants or waters twice.
   const requests = useRef(new Map<string, string>());
   // Set at once, not at the next render: two taps in one frame both see `busy` still empty.
   const acting = useRef(false);
+  const queue = useRef<Job[]>([]);
+  const running = useRef<Job | null>(null);
+  // "No more harvest EXP today" is said once, not after every harvest.
+  const cappedSaid = useRef(false);
 
   const shown = useRef<GardenData | null>(null);
   const show = useCallback((next: GardenData) => {
@@ -134,121 +161,193 @@ function MyGarden({ user, onOpenInventory, onOpenExplore, initialSeed = null, to
   useEffect(() => {
     if (data && tool && toolOff(tool, data, offline)) { setTool(null); setSeed(null); }
   }, [data, tool, offline]);
+  // The chosen plant was harvested (here or on another device): its menu goes with it.
+  useEffect(() => {
+    if (selected !== null && data && (data.plots[selected]?.empty ?? true)) setSelected(null);
+  }, [data, selected]);
+  // Back closes the menu or puts the tool down before it leaves the garden.
+  useEffect(() => {
+    if (selected === null && !tool) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { setSelected(null); setTool(null); setSeed(null); return true; });
+    return () => sub.remove();
+  }, [selected, tool]);
 
   const chosen = seed ? data?.seeds.find((x) => sameSeed(seed, x)) : undefined;
   const requestId = (key: string) => { const id = requests.current.get(key) ?? newIdempotencyKey(); requests.current.set(key, id); return id; };
 
-  async function plant(plot: number, s: Seed) {
-    if (offline) { toast('Cần kết nối mạng để trồng cây.', 'info'); return; }
-    if (acting.current) return;
-    acting.current = true;
-    const key = `plant:${plot}:${s.id}.${s.variant}`;
-    setBusy(plot);
-    try {
-      const result = await inventoryApi.plant(plot, s.id, s.variant, requestId(key));
-      requests.current.delete(key);
-      show(result.garden);
-      if (result.planted) setFx({ plot, kind: 'plant', key: ++fxKey.current });
-      const now = result.garden.plots[plot];
-      toast(`Đã trồng ${now && !now.empty ? now.name : 'hạt giống'}!`, 'success');
-      if (!result.garden.seeds.some((x) => sameSeed(s, x))) setSeed(null);
-    } catch (e) {
-      if (e instanceof ApiError) {
-        requests.current.delete(key); // a final answer: a new tap is a new request
-        toast(e.code === 'plot_taken' ? 'Ô đất này đã có cây rồi.' : e.code === 'not_enough_items' ? 'Bạn đã dùng hết hạt giống này.' : 'Chưa trồng được, bạn thử lại nhé.', 'info');
-        void load();
-      } else toast('Chưa kết nối được, bạn thử lại nhé.', 'info'); // it may have reached the server: a retry is the same request, so it never plants twice
-    } finally { acting.current = false; setBusy(null); }
-  }
-  async function care(plot: PlantedPlot, kind: CareKind) {
-    if (offline) { toast('Cần kết nối mạng để chăm cây.', 'info'); return; }
-    if (careOf(plot, kind).done) { toast(`${plot.name}: ${careText(plot, kind).toLowerCase()}.`, 'info'); return; }
-    if (acting.current) return;
-    acting.current = true;
+  /** One job sent and answered. 'lost': the answer never came (the connection), so the jobs after it are dropped too. */
+  async function perform(job: Job, garden: GardenData): Promise<'done' | 'refused' | 'lost'> {
+    const plot = garden.plots[job.plot];
+    if (job.kind === 'plant') {
+      const key = `plant:${job.plot}:${job.seed.id}.${job.seed.variant}`;
+      try {
+        const result = await inventoryApi.plant(job.plot, job.seed.id, job.seed.variant, requestId(key));
+        requests.current.delete(key);
+        show(result.garden);
+        const now = result.garden.plots[job.plot];
+        if (result.planted) { setFx({ plot: job.plot, kind: 'plant', key: ++fxKey.current }); say(`Đã trồng ${now && !now.empty ? now.name : 'hạt giống'}`); }
+        if (!result.garden.seeds.some((x) => sameSeed(job.seed, x))) setSeed(null);
+        return 'done';
+      } catch (e) {
+        if (e instanceof ApiError) {
+          requests.current.delete(key); // a final answer: a new tap is a new request
+          toast(e.code === 'plot_taken' ? 'Ô đất này đã có cây rồi.' : e.code === 'not_enough_items' ? 'Bạn đã dùng hết hạt giống này.' : 'Chưa trồng được, bạn thử lại nhé.', 'info');
+          void load();
+          return 'refused';
+        }
+        toast('Chưa kết nối được, bạn thử lại nhé.', 'info'); // it may have reached the server: a retry is the same request, so it never plants twice
+        return 'lost';
+      }
+    }
+    if (!plot || plot.empty) return 'refused';
+    if (job.kind === 'harvest') {
+      const key = `harvest:${plot.plot}:${plot.planted_at}`;
+      try {
+        const result = await inventoryApi.harvest(plot.plot, requestId(key));
+        requests.current.delete(key);
+        show(result.garden);
+        const h = result.harvest;
+        // The backend's numbers float up from the plot; nothing is shown as paid before it says so.
+        setFx({ plot: plot.plot, kind: 'harvest', key: ++fxKey.current, harvest: { item_id: h.item_id, art: h.art, exp: h.exp, coins: h.coins, capped: h.exp_capped } });
+        say(`Thu hoạch ${h.name}: cộng ${h.exp} EXP, cộng ${h.coins} xu${h.exp_capped ? ". Đã đủ EXP thu hoạch hôm nay" : ""}`);
+        if (h.exp_capped && !cappedSaid.current) { cappedSaid.current = true; toast('Đã đủ EXP thu hoạch hôm nay, xu vẫn được cộng.', 'info'); }
+        onRewarded?.();
+        return 'done';
+      } catch (e) {
+        if (e instanceof ApiError) {
+          requests.current.delete(key);
+          toast(e.code === 'not_ready' ? `${plot.name} chưa sẵn sàng thu hoạch.` : e.code === 'plot_empty' ? 'Cây này đã được thu hoạch rồi.' : 'Chưa thu hoạch được, bạn thử lại nhé.', 'info');
+          void load();
+          return 'refused';
+        }
+        toast('Chưa kết nối được. Thử lại nhé: mỗi cây chỉ được nhận thưởng một lần.', 'info'); // the same request id: never paid twice
+        return 'lost';
+      }
+    }
+    const kind = job.kind;
     const key = `${kind}:${plot.plot}:${plot.planted_at}`;
-    setBusy(plot.plot);
     try {
       const result = await inventoryApi.care(plot.plot, kind, requestId(key));
       requests.current.delete(key);
       show(result.garden);
-      if (result.cared) setFx({ plot: plot.plot, kind, key: ++fxKey.current });
-      toast(result.cared ? `Đã ${CARE[kind].label.toLowerCase()} cho ${plot.name}!` : `${plot.name} đã được ${CARE[kind].label.toLowerCase()} hôm nay rồi.`,
-        result.cared ? 'success' : 'info');
+      if (result.cared) { setFx({ plot: plot.plot, kind, key: ++fxKey.current }); say(`Đã ${CARE[kind].label.toLowerCase()} cho ${plot.name}`); }
+      else toast(`${plot.name} đã được ${CARE[kind].label.toLowerCase()} hôm nay rồi.`, 'info');
+      // Nothing left to do for it: its menu closes by itself.
+      const now = result.garden.plots[plot.plot];
+      if (!now || now.empty || !plantActions(now).length) setSelected((open) => (open === plot.plot ? null : open));
+      return 'done';
     } catch (e) {
-      if (e instanceof ApiError) { requests.current.delete(key); toast(e.code === 'plot_empty' ? 'Ô đất này không còn cây.' : 'Chưa chăm được, bạn thử lại nhé.', 'info'); void load(); }
-      else toast('Chưa kết nối được, bạn thử lại nhé.', 'info');
-    } finally { acting.current = false; setBusy(null); }
+      if (e instanceof ApiError) { requests.current.delete(key); toast(e.code === 'plot_empty' ? 'Ô đất này không còn cây.' : 'Chưa chăm được, bạn thử lại nhé.', 'info'); void load(); return 'refused'; }
+      toast('Chưa kết nối được, bạn thử lại nhé.', 'info');
+      return 'lost';
+    }
   }
-  /** The detail's "Thu hoạch" is the confirmation; the backend decides what it gives, and a replayed answer (the first one
-   * was lost) shows the same reward. */
-  async function harvest(plot: PlantedPlot) {
-    if (offline) { toast('Cần kết nối mạng để thu hoạch.', 'info'); return; }
+  /** Sends the waiting jobs one at a time, in order, each checked against the garden the answer before it left. */
+  async function drain() {
     if (acting.current) return;
     acting.current = true;
-    const key = `harvest:${plot.plot}:${plot.planted_at}`;
-    setBusy(plot.plot);
     try {
-      const result = await inventoryApi.harvest(plot.plot, requestId(key));
-      requests.current.delete(key);
-      show(result.garden);
-      const h = result.harvest;
-      setFx({ plot: plot.plot, kind: 'harvest', key: ++fxKey.current, harvest: { item_id: h.item_id, art: h.art, exp: h.exp, coins: h.coins } });
-      setReward(h);
-      onRewarded?.();
-    } catch (e) {
-      if (e instanceof ApiError) {
-        requests.current.delete(key);
-        toast(e.code === 'not_ready' ? `${plot.name} chưa sẵn sàng thu hoạch.` : e.code === 'plot_empty' ? 'Cây này đã được thu hoạch rồi.' : 'Chưa thu hoạch được, bạn thử lại nhé.', 'info');
-        void load();
-      } else toast('Chưa kết nối được. Thử lại nhé: mỗi cây chỉ được nhận thưởng một lần.', 'info'); // the same request id: never paid twice
-    } finally { acting.current = false; setBusy(null); }
+      for (let job = queue.current.shift(); job; job = queue.current.shift()) {
+        setWaiting(queue.current.map((j) => j.plot));
+        const garden = shown.current;
+        if (!garden || !stillValid(job, garden)) continue;
+        running.current = job; setBusy(job.plot);
+        const outcome = await perform(job, garden);
+        running.current = null;
+        if (outcome === 'lost') queue.current = [];
+      }
+    } finally { acting.current = false; running.current = null; setBusy(null); setWaiting([]); }
   }
+  function enqueue(job: Job) {
+    if (offline) {
+      toast(job.kind === 'plant' ? 'Cần kết nối mạng để trồng cây.' : job.kind === 'harvest' ? 'Cần kết nối mạng để thu hoạch.' : 'Cần kết nối mạng để chăm cây.', 'info');
+      return;
+    }
+    // The same tap twice (a double tap, or again before the answer): once.
+    if ((running.current && sameJob(running.current, job)) || queue.current.some((j) => sameJob(j, job))) return;
+    queue.current.push(job);
+    if (acting.current) setWaiting(queue.current.map((j) => j.plot));
+    void drain();
+  }
+
   function tapPlot(plot: GardenPlot) {
-    if (acting.current) return;
     if (plot.empty) {
-      if (tool === 'plant' && chosen) void plant(plot.plot, chosen);
+      setSelected(null);
+      if (tool === 'plant') { if (chosen) enqueue({ kind: 'plant', plot: plot.plot, seed: chosen }); }
+      else if (tool) return; // watering or harvesting: an empty plot has nothing to give
       else if (data?.seeds.length) setChoosing(plot.plot);
       else setGettingSeeds(true);
-    } else if (tool === 'water' || tool === 'tend') void care(plot, tool);
-    else setDetail(plot.plot);
+      return;
+    }
+    if (tool === 'water' || tool === 'tend') {
+      if (careOf(plot, tool).done) toast(`${plot.name}: ${careText(plot, tool).toLowerCase()}.`, 'info');
+      else enqueue({ kind: tool, plot: plot.plot });
+      return;
+    }
+    if (tool === 'harvest') {
+      if (isReady(plot)) enqueue({ kind: 'harvest', plot: plot.plot });
+      else toast(`${plot.name} chưa sẵn sàng thu hoạch: ${readyText(plot).toLowerCase()}.`, 'info');
+      return;
+    }
+    if (tool === 'plant') { toast('Chọn một ô trống để trồng.', 'info'); return; }
+    setSelected((open) => (open === plot.plot ? null : plot.plot));
   }
   function onDetailAction(plot: PlantedPlot, id: string) {
     setDetail(null);
-    if (id === 'harvest') void harvest(plot); else void care(plot, id as CareKind);
+    enqueue({ kind: id as CareKind | 'harvest', plot: plot.plot });
   }
 
   if (!data) return error ? <ErrorState error={error} onRetry={() => { setError(null); void load(); }} /> : <LoadingState label="Đang ra vườn…" />;
 
-  const plants = planted(data.plots);
   const seedCount = data.seeds.reduce((n, x) => n + x.available, 0);
   const coins = data.coins ?? user.coins;
   const tools: Tool[] = [
-    { id: 'plant', label: 'Trồng', icon: 'leaf', color: GREEN, bg: '#E3F5E6', tone: 'leaf', disabled: toolOff('plant', data, offline) },
+    { id: 'plant', label: 'Trồng', icon: 'add-circle', color: GREEN, bg: '#E3F5E6', tone: 'leaf', disabled: toolOff('plant', data, offline) },
     { id: 'water', label: CARE.water.short, icon: CARE.water.icon, color: CARE.water.color, bg: CARE.water.bg, tone: CARE.water.tone, disabled: toolOff('water', data, offline) },
     { id: 'tend', label: CARE.tend.short, icon: CARE.tend.icon, color: CARE.tend.color, bg: CARE.tend.bg, tone: CARE.tend.tone, disabled: toolOff('tend', data, offline) },
+    { id: 'harvest', label: 'Thu hoạch', icon: 'basket', color: '#A86F00', bg: '#FFF1CC', tone: 'sun', disabled: toolOff('harvest', data, offline) },
   ];
-  /** A tool in hand. "Trồng" asks which seed first, unless there is only one kind. */
+  /** A tool in hand (the open menu closes). "Trồng" asks which seed first, unless there is only one kind. */
   const pickTool = (id: string | null) => {
+    setSelected(null);
     if (id !== 'plant') { setTool(id as ToolId | null); setSeed(null); return; }
     if (data.seeds.length === 1) { setSeed(data.seeds[0]); setTool('plant'); } else setPickingSeed(true);
   };
+  const ready = (plot: GardenPlot) => targetOf(tool, plot, !!chosen);
+  const left = tool ? data.plots.filter(ready).length : 0;
+  // Words only while a tool is in hand (and while the pet is away): looking at the garden needs none.
   const hint = tool === 'plant' ? (chosen ? `Chạm ô trống để trồng ${chosen.name}.` : 'Chọn hạt giống, rồi chạm ô trống.')
-    : tool ? `Chạm cây để ${CARE[tool].label.toLowerCase()}.` : petWalking ? 'Pet đang đi dạo, về nhà sẽ ra vườn chơi.' : plants.some(isReady) ? 'Có cây sẵn sàng thu hoạch: chạm vào cây để thu hoạch.'
-    : plants.length ? 'Chạm cây để xem chi tiết và chăm sóc.' : null;
-  const ready = (plot: GardenPlot) => (plot.empty ? tool === 'plant' && !!chosen : (tool === 'water' || tool === 'tend') && !careOf(plot, tool).done);
+    : tool === 'harvest' ? `Chạm cây lấp lánh để thu hoạch · còn ${left}`
+    : tool ? `Chạm cây để ${CARE[tool].label.toLowerCase()} · còn ${left}`
+    : petWalking ? 'Pet đang đi dạo, về nhà sẽ ra vườn chơi.' : null;
   const labelFor = (plot: GardenPlot) => {
     if (plot.empty) return `Ô đất trống ${plot.plot + 1}${tool === 'plant' && chosen ? `, chạm để trồng ${chosen.name}` : ''}`;
     const care = plot.care ? `, ${careText(plot, 'water').toLowerCase()}, ${careText(plot, 'tend').toLowerCase()}` : '';
-    const action = tool === 'water' || tool === 'tend' ? `chạm để ${CARE[tool].label.toLowerCase()}` : isReady(plot) ? 'chạm để thu hoạch' : 'chạm để xem chi tiết';
+    const action = tool === 'water' || tool === 'tend' ? (careOf(plot, tool).done ? CARE[tool].done.toLowerCase() : `chạm để ${CARE[tool].label.toLowerCase()}`)
+      : tool === 'harvest' ? (isReady(plot) ? 'chạm để thu hoạch' : 'chưa thu hoạch được')
+      : tool === 'plant' ? 'đã có cây'
+      : selected === plot.plot ? 'đang chọn, chạm để bỏ chọn' : 'chạm để chọn';
     return `${plot.name}${plot.tier_label ? `, ${plot.tier_label}` : ''}, ${plot.stage_label}${isReady(plot) ? '' : `, ${readyText(plot).toLowerCase()}`}${care}, ${action}`;
   };
   const open = detail !== null ? data.plots[detail] : undefined;
   const openPlant = open && !open.empty ? open : null;
+  const picked = selected !== null ? data.plots[selected] : undefined;
+  const pickedPlant = picked && !picked.empty ? picked : null;
+  const pickedActions = pickedPlant && !offline ? plantActions(pickedPlant) : [];
+  // Its name and when it is ready, no more: the tier and the rewards are in its detail (i).
+  const menu = pickedPlant ? <PlotMenu title={pickedPlant.name} caption={readyText(pickedPlant)}
+    actions={pickedActions.map((id) => MENU[id])} iconOnly={wide < ICON_ONLY_BELOW} busy={busy === pickedPlant.plot || waiting.includes(pickedPlant.plot)}
+    note={offline ? 'Cần kết nối mạng để chăm cây.' : pickedActions.length ? undefined : 'Hôm nay đã tưới và chăm rồi.'}
+    onAction={(id) => enqueue({ kind: id as CareKind | 'harvest', plot: pickedPlant.plot })} onInfo={() => setDetail(pickedPlant.plot)} /> : null;
+  // The detail lists what can be done now, like the menu: the harvest (with what the backend says it gives) and the care not done today.
+  const detailActions = (plot: PlantedPlot): PlotAction[] => offline ? [] : plantActions(plot).map((id) => (id === 'harvest'
+    ? { id, label: 'Thu hoạch', icon: 'basket', color: '#B07800', tone: 'sun', note: plot.harvest ? `+${plot.harvest.exp} EXP · +${plot.harvest.coins} xu` : undefined }
+    : { id, label: CARE[id].label, icon: CARE[id].icon, color: CARE[id].color, tone: CARE[id].tone }));
 
   return (
-    <View style={s.fill} testID="garden-screen">
-      <GardenWorld plots={data.plots} busy={busy} ready={ready} labelFor={labelFor} onPress={tapPlot} top={top + 8 + SEED_CARD} bottom={bottom + DOCK}
-        pet={petAway ? null : { id: user.pet, level: user.level }} fx={fx}>
+    <View style={s.fill} testID="garden-screen" onLayout={(e) => { const w = e.nativeEvent.layout.width; setWide((was) => (was === w ? was : w)); }}>
+      <GardenWorld plots={data.plots} busy={busy} waiting={waiting} ready={ready} labelFor={labelFor} onPress={tapPlot} top={top + 8 + SEED_CARD} bottom={bottom + DOCK}
+        pet={petAway ? null : { id: user.pet, level: user.level }} fx={fx} selected={selected} menu={menu} onPressScene={selected !== null ? () => setSelected(null) : undefined}>
         <View style={[s.top, { top: top + 8 }]} pointerEvents="box-none">
           <View style={s.topRow} pointerEvents="box-none">
             <View style={s.seedCard} accessible accessibilityRole="text" accessibilityLabel={`${coins} xu`} testID="garden-coins">
@@ -272,28 +371,21 @@ function MyGarden({ user, onOpenInventory, onOpenExplore, initialSeed = null, to
             <Text style={s.offlineText}>Ngoại tuyến · vườn đã lưu. Cần kết nối để trồng và chăm cây.</Text>
           </Pressable> : null}
         </View>
-        {reward ? <Pressable onPress={() => setReward(null)} style={[s.reward, { top: top + 8 + SEED_CARD + 10 }]} accessibilityRole="button" accessibilityLiveRegion="polite"
-          accessibilityLabel={`Thu hoạch ${reward.name}: cộng ${reward.exp} EXP, cộng ${reward.coins} xu${reward.exp_capped ? '. Đã đủ EXP thu hoạch hôm nay' : ''}`} testID="garden-harvest-reward">
-          <Image source={readyArt(reward.art)} resizeMode="contain" fadeDuration={0} style={s.rewardArt} />
-          <View style={s.rewardBody}>
-            <Text style={s.rewardTitle} numberOfLines={1}>Thu hoạch {reward.name}</Text>
-            <TierPill tier={reward.tier} label={reward.tier_label} small />
-            <View style={s.rewardGains}>
-              <Text style={s.rewardExp}>+{reward.exp} EXP</Text>
-              <Text style={s.rewardCoins}>+{reward.coins} xu</Text>
-            </View>
-            {reward.exp_capped ? <Text style={s.rewardNote}>Đã đủ EXP thu hoạch hôm nay, xu vẫn được cộng.</Text> : null}
-          </View>
-        </Pressable> : null}
         <View style={[s.dock, { bottom: bottom + 8 }]} pointerEvents="box-none">
-          {hint ? <Text style={s.hintText} accessibilityLiveRegion="polite" numberOfLines={1}>{hint}</Text> : null}
-          <ToolBar tools={tools} active={tool} onChange={pickTool} />
+          {hint ? <View style={s.hintRow} pointerEvents="box-none">
+            <Text style={s.hintText} accessibilityLiveRegion="polite" numberOfLines={1}>{hint}</Text>
+            {tool ? <Pressable onPress={() => { setTool(null); setSeed(null); }} hitSlop={10} accessibilityRole="button" accessibilityLabel="Xong" testID="garden-tool-done"
+              style={({ pressed }) => [s.done, pressed && s.seedMorePressed]}>
+              <Text style={s.doneText}>Xong</Text>
+            </Pressable> : null}
+          </View> : null}
+          <ToolBar tools={tools} active={tool} onChange={pickTool} compact={wide < ICON_ONLY_BELOW} />
         </View>
       </GardenWorld>
 
       <OptionSheet visible={choosing !== null} title="Trồng hạt giống nào?" onClose={() => setChoosing(null)}>
         {data.seeds.map((x) => <OptionRow key={`${x.id}.${x.variant}`} icon="leaf-outline" label={x.name} description={seedLine(x)}
-          onPress={() => { const plot = choosing!; setChoosing(null); setSeed(x); void plant(plot, x); }} />)}
+          onPress={() => { const plot = choosing!; setChoosing(null); setSeed(x); enqueue({ kind: 'plant', plot, seed: x }); }} />)}
       </OptionSheet>
       <OptionSheet visible={pickingSeed} title="Chọn hạt giống để trồng" onClose={() => setPickingSeed(false)}>
         {data.seeds.map((x) => <OptionRow key={`${x.id}.${x.variant}`} icon="leaf-outline" label={x.name} description={seedLine(x)}
@@ -309,9 +401,8 @@ function MyGarden({ user, onOpenInventory, onOpenExplore, initialSeed = null, to
           onPress={() => { setGettingSeeds(false); onOpenInventory(); }} />
       </OptionSheet>
       <OptionSheet visible={!!openPlant} title={openPlant?.name ?? ''} onClose={() => setDetail(null)}>
-        {openPlant ? <PlotDetail plot={openPlant} onAction={(id) => onDetailAction(openPlant, id)}
-          actions={[...(isReady(openPlant) ? [{ id: 'harvest', label: 'Thu hoạch', icon: 'basket' as const, color: '#B07800', tone: 'sun' as const,
-            note: openPlant.harvest ? `+${openPlant.harvest.exp} EXP · +${openPlant.harvest.coins} xu` : undefined }] : []), ...careActions(openPlant)]} /> : null}
+        {openPlant ? <PlotDetail plot={openPlant} onAction={(id) => onDetailAction(openPlant, id)} actions={detailActions(openPlant)}
+          note={offline ? 'Cần kết nối mạng để chăm cây.' : undefined} /> : null}
       </OptionSheet>
       <GardenShop visible={shopOpen} onClose={() => setShopOpen(false)} onBought={() => { void load(); onRewarded?.(); }} />
     </View>
@@ -326,16 +417,6 @@ const useStyles = makeStyles(({ t, tones, dark }) => StyleSheet.create({
   coinsText: { color: tones.sun.ink, fontSize: 13, lineHeight: 18, fontWeight: '900', paddingRight: 6 },
   shopButton: { backgroundColor: GREEN, paddingRight: 11 },
   shopText: { color: t.onPrimary, fontSize: 12.5, lineHeight: 18, fontWeight: '800' },
-  reward: { position: 'absolute', alignSelf: 'center', left: 24, right: 24, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 18,
-    backgroundColor: t.card, borderWidth: 1.5, borderColor: '#F1D27A',
-    shadowColor: SHADOW(dark), shadowOpacity: 0.2, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 6 },
-  rewardArt: { width: 52, height: 72 },
-  rewardBody: { flex: 1, minWidth: 0, gap: 3 },
-  rewardTitle: { color: t.ink, fontSize: 15, fontWeight: '900' },
-  rewardGains: { flexDirection: 'row', gap: 10 },
-  rewardExp: { color: tones.leaf.ink, fontSize: 15, fontWeight: '900' },
-  rewardCoins: { color: tones.sun.ink, fontSize: 15, fontWeight: '900' },
-  rewardNote: { color: t.muted, fontSize: 11, fontWeight: '600' },
   seedCard: { flexDirection: 'row', alignItems: 'center', gap: 6, height: SEED_CARD, paddingLeft: 9, paddingRight: 4, borderRadius: SEED_CARD / 2, backgroundColor: t.glass,
     shadowColor: SHADOW(dark), shadowOpacity: 0.16, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 3 },
   seedCardText: { color: tones.leaf.ink, fontSize: 13, lineHeight: 18, fontWeight: '800' },
@@ -344,5 +425,8 @@ const useStyles = makeStyles(({ t, tones, dark }) => StyleSheet.create({
   dock: { position: 'absolute', left: 12, right: 12, gap: 8 },
   offline: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 12, backgroundColor: t.warningBg },
   offlineText: { flexShrink: 1, color: t.warning, fontSize: 11, lineHeight: 15, fontWeight: '600' },
-  hintText: { alignSelf: 'center', maxWidth: '100%', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 13, overflow: 'hidden', backgroundColor: t.glass, color: tones.leaf.ink, fontSize: 12, lineHeight: 18, fontWeight: '700' },
+  hintRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 26 },
+  done: { height: 26, paddingHorizontal: 12, borderRadius: 13, justifyContent: 'center', backgroundColor: GREEN },
+  doneText: { color: t.onPrimary, fontSize: 12, lineHeight: 16, fontWeight: '800' },
+  hintText: { flexShrink: 1, maxWidth: '100%', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 13, overflow: 'hidden', backgroundColor: t.glass, color: tones.leaf.ink, fontSize: 12, lineHeight: 18, fontWeight: '700' },
 }));
