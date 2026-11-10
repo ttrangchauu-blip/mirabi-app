@@ -4,8 +4,8 @@ import { petById, PetId } from './pets';
 /** What a pet is doing that has its own drawn animation. `idle` is the pet just standing around (blinking, waving).
  * `moveRight` / `moveLeft` is the quick dart across a game's play field, drawn facing each way. `attack` is one strike,
  * played once and drawn facing right. `jump` is one leap, played once, the rise and fall drawn in its frames. `celebrate` is one round of
- * joy, played once. */
-export type PetActivity = 'walk' | 'study' | 'idle' | 'moveRight' | 'moveLeft' | 'attack' | 'jump' | 'celebrate';
+ * joy, played once. `rest` is the pet sitting down for a break, eyes drifting shut and opening again, played in a loop. */
+export type PetActivity = 'walk' | 'study' | 'idle' | 'moveRight' | 'moveLeft' | 'attack' | 'jump' | 'celebrate' | 'rest';
 
 /** Each sheet is a `cols` x `rows` grid of square frames, played left to right then top to bottom, cut from an
  * element's sheet by scripts/slice-sprite-sheet.mjs. `cycleMs` is one full loop: a relaxed stride, a slow breath over
@@ -20,12 +20,16 @@ export const SPRITE_LAYOUT: Record<PetActivity, SpriteLayout> = {
   attack: { cols: 8, rows: 1, cycleMs: 720 },
   jump: { cols: 4, rows: 2, cycleMs: 640 },
   celebrate: { cols: 8, rows: 1, cycleMs: 960 },
+  rest: { cols: 8, rows: 1, cycleMs: 3200 },
 };
 
 /** A one-off action's frame is this many times the size of the idle's (same centre, same bottom edge): the lunge and the
  * leap reach past it. The pet is drawn the same size as in the idle (scripts/fit-action-strip.mjs, given the same number). */
 export type PetAction = 'attack' | 'jump' | 'celebrate';
 export const ACTION_WINDOW: Record<PetAction, number> = { attack: 1.2, jump: 1.5, celebrate: 1.2 };
+/** The sit strip's frame, likewise: sitting, the ears reach above the idle's frame. Unlike the actions it plays on its own,
+ * in a loop, in place of the idle. */
+export const REST_WINDOW = 1.2;
 /** The attack strip winds up over its first frames and lunges from this one: where the shot leaves. */
 export const ATTACK_RELEASE_FRAME = 3;
 
@@ -36,6 +40,53 @@ export const WALK_CYCLE_MS = SPRITE_LAYOUT.walk.cycleMs;
 /** Sheets per activity and pet, indexed by evolution stage (Lv.0 to Lv.6). A pet or stage without one keeps its
  * still artwork with PetArt's own motion. */
 const SPRITES: Record<PetActivity, Partial<Record<PetId, (ImageSourcePropType | undefined)[]>>> = {
+  rest: {
+    cat: [
+      require('../assets/pets/mist/rest/Lv0_Trung_Pet_Rest.png'),
+      require('../assets/pets/mist/rest/Lv1_So_Sinh_Rest.png'),
+      require('../assets/pets/mist/rest/Lv2_Phat_Trien_Rest.png'),
+      require('../assets/pets/mist/rest/Lv3_Nang_Cao_Rest.png'),
+      require('../assets/pets/mist/rest/Lv4_Truong_Thanh_Rest.png'),
+      require('../assets/pets/mist/rest/Lv5_Dai_Than_Rest.png'),
+      require('../assets/pets/mist/rest/Lv6_Vua_Suong_Rest.png'),
+    ],
+    bunny: [
+      require('../assets/pets/electric/rest/Lv0_Trung_Pet_Rest.png'),
+      require('../assets/pets/electric/rest/Lv1_So_Sinh_Rest.png'),
+      require('../assets/pets/electric/rest/Lv2_Phat_Trien_Rest.png'),
+      require('../assets/pets/electric/rest/Lv3_Nang_Cao_Rest.png'),
+      require('../assets/pets/electric/rest/Lv4_Truong_Thanh_Rest.png'),
+      require('../assets/pets/electric/rest/Lv5_Dai_Than_Rest.png'),
+      require('../assets/pets/electric/rest/Lv6_Vua_Dien_Rest.png'),
+    ],
+    penguin: [
+      require('../assets/pets/ice/rest/Lv0_Trung_Pet_Rest.png'),
+      require('../assets/pets/ice/rest/Lv1_So_Sinh_Rest.png'),
+      require('../assets/pets/ice/rest/Lv2_Phat_Trien_Rest.png'),
+      require('../assets/pets/ice/rest/Lv3_Nang_Cao_Rest.png'),
+      require('../assets/pets/ice/rest/Lv4_Truong_Thanh_Rest.png'),
+      require('../assets/pets/ice/rest/Lv5_Dai_Than_Rest.png'),
+      require('../assets/pets/ice/rest/Lv6_Vua_Bang_Rest.png'),
+    ],
+    turtle: [
+      require('../assets/pets/grass/rest/Lv0_Trung_Pet_Rest.png'),
+      require('../assets/pets/grass/rest/Lv1_So_Sinh_Rest.png'),
+      require('../assets/pets/grass/rest/Lv2_Phat_Trien_Rest.png'),
+      require('../assets/pets/grass/rest/Lv3_Nang_Cao_Rest.png'),
+      require('../assets/pets/grass/rest/Lv4_Truong_Thanh_Rest.png'),
+      require('../assets/pets/grass/rest/Lv5_Dai_Than_Rest.png'),
+      require('../assets/pets/grass/rest/Lv6_Vua_Co_Rest.png'),
+    ],
+    fox: [
+      require('../assets/pets/fire/rest/Lv0_Trung_Pet_Rest.png'),
+      require('../assets/pets/fire/rest/Lv1_So_Sinh_Rest.png'),
+      require('../assets/pets/fire/rest/Lv2_Phat_Trien_Rest.png'),
+      require('../assets/pets/fire/rest/Lv3_Nang_Cao_Rest.png'),
+      require('../assets/pets/fire/rest/Lv4_Truong_Thanh_Rest.png'),
+      require('../assets/pets/fire/rest/Lv5_Dai_Than_Rest.png'),
+      require('../assets/pets/fire/rest/Lv6_Vua_Lua_Rest.png'),
+    ],
+  },
   celebrate: {
     cat: [
       require('../assets/pets/mist/celebrate/Lv0_Trung_Pet_Celebrate.png'),
@@ -54,6 +105,33 @@ const SPRITES: Record<PetActivity, Partial<Record<PetId, (ImageSourcePropType | 
       require('../assets/pets/fire/celebrate/Lv4_Truong_Thanh_Celebrate.png'),
       require('../assets/pets/fire/celebrate/Lv5_Dai_Than_Celebrate.png'),
       require('../assets/pets/fire/celebrate/Lv6_Vua_Lua_Celebrate.png'),
+    ],
+    bunny: [
+      require('../assets/pets/electric/celebrate/Lv0_Trung_Pet_Celebrate.png'),
+      require('../assets/pets/electric/celebrate/Lv1_So_Sinh_Celebrate.png'),
+      require('../assets/pets/electric/celebrate/Lv2_Phat_Trien_Celebrate.png'),
+      require('../assets/pets/electric/celebrate/Lv3_Nang_Cao_Celebrate.png'),
+      require('../assets/pets/electric/celebrate/Lv4_Truong_Thanh_Celebrate.png'),
+      require('../assets/pets/electric/celebrate/Lv5_Dai_Than_Celebrate.png'),
+      require('../assets/pets/electric/celebrate/Lv6_Vua_Dien_Celebrate.png'),
+    ],
+    penguin: [
+      require('../assets/pets/ice/celebrate/Lv0_Trung_Pet_Celebrate.png'),
+      require('../assets/pets/ice/celebrate/Lv1_So_Sinh_Celebrate.png'),
+      require('../assets/pets/ice/celebrate/Lv2_Phat_Trien_Celebrate.png'),
+      require('../assets/pets/ice/celebrate/Lv3_Nang_Cao_Celebrate.png'),
+      require('../assets/pets/ice/celebrate/Lv4_Truong_Thanh_Celebrate.png'),
+      require('../assets/pets/ice/celebrate/Lv5_Dai_Than_Celebrate.png'),
+      require('../assets/pets/ice/celebrate/Lv6_Vua_Bang_Celebrate.png'),
+    ],
+    turtle: [
+      require('../assets/pets/grass/celebrate/Lv0_Trung_Pet_Celebrate.png'),
+      require('../assets/pets/grass/celebrate/Lv1_So_Sinh_Celebrate.png'),
+      require('../assets/pets/grass/celebrate/Lv2_Phat_Trien_Celebrate.png'),
+      require('../assets/pets/grass/celebrate/Lv3_Nang_Cao_Celebrate.png'),
+      require('../assets/pets/grass/celebrate/Lv4_Truong_Thanh_Celebrate.png'),
+      require('../assets/pets/grass/celebrate/Lv5_Dai_Than_Celebrate.png'),
+      require('../assets/pets/grass/celebrate/Lv6_Vua_Co_Celebrate.png'),
     ],
   },
   jump: {
@@ -75,6 +153,33 @@ const SPRITES: Record<PetActivity, Partial<Record<PetId, (ImageSourcePropType | 
       require('../assets/pets/fire/jump/Lv5_Dai_Than_Jump.png'),
       require('../assets/pets/fire/jump/Lv6_Vua_Lua_Jump.png'),
     ],
+    bunny: [
+      require('../assets/pets/electric/jump/Lv0_Trung_Pet_Jump.png'),
+      require('../assets/pets/electric/jump/Lv1_So_Sinh_Jump.png'),
+      require('../assets/pets/electric/jump/Lv2_Phat_Trien_Jump.png'),
+      require('../assets/pets/electric/jump/Lv3_Nang_Cao_Jump.png'),
+      require('../assets/pets/electric/jump/Lv4_Truong_Thanh_Jump.png'),
+      require('../assets/pets/electric/jump/Lv5_Dai_Than_Jump.png'),
+      require('../assets/pets/electric/jump/Lv6_Vua_Dien_Jump.png'),
+    ],
+    penguin: [
+      require('../assets/pets/ice/jump/Lv0_Trung_Pet_Jump.png'),
+      require('../assets/pets/ice/jump/Lv1_So_Sinh_Jump.png'),
+      require('../assets/pets/ice/jump/Lv2_Phat_Trien_Jump.png'),
+      require('../assets/pets/ice/jump/Lv3_Nang_Cao_Jump.png'),
+      require('../assets/pets/ice/jump/Lv4_Truong_Thanh_Jump.png'),
+      require('../assets/pets/ice/jump/Lv5_Dai_Than_Jump.png'),
+      require('../assets/pets/ice/jump/Lv6_Vua_Bang_Jump.png'),
+    ],
+    turtle: [
+      require('../assets/pets/grass/jump/Lv0_Trung_Pet_Jump.png'),
+      require('../assets/pets/grass/jump/Lv1_So_Sinh_Jump.png'),
+      require('../assets/pets/grass/jump/Lv2_Phat_Trien_Jump.png'),
+      require('../assets/pets/grass/jump/Lv3_Nang_Cao_Jump.png'),
+      require('../assets/pets/grass/jump/Lv4_Truong_Thanh_Jump.png'),
+      require('../assets/pets/grass/jump/Lv5_Dai_Than_Jump.png'),
+      require('../assets/pets/grass/jump/Lv6_Vua_Co_Jump.png'),
+    ],
   },
   attack: {
     cat: [
@@ -94,6 +199,33 @@ const SPRITES: Record<PetActivity, Partial<Record<PetId, (ImageSourcePropType | 
       require('../assets/pets/fire/attack/Lv4_Truong_Thanh_Attack.png'),
       require('../assets/pets/fire/attack/Lv5_Dai_Than_Attack.png'),
       require('../assets/pets/fire/attack/Lv6_Vua_Lua_Attack.png'),
+    ],
+    bunny: [
+      require('../assets/pets/electric/attack/Lv0_Trung_Pet_Attack.png'),
+      require('../assets/pets/electric/attack/Lv1_So_Sinh_Attack.png'),
+      require('../assets/pets/electric/attack/Lv2_Phat_Trien_Attack.png'),
+      require('../assets/pets/electric/attack/Lv3_Nang_Cao_Attack.png'),
+      require('../assets/pets/electric/attack/Lv4_Truong_Thanh_Attack.png'),
+      require('../assets/pets/electric/attack/Lv5_Dai_Than_Attack.png'),
+      require('../assets/pets/electric/attack/Lv6_Vua_Dien_Attack.png'),
+    ],
+    penguin: [
+      require('../assets/pets/ice/attack/Lv0_Trung_Pet_Attack.png'),
+      require('../assets/pets/ice/attack/Lv1_So_Sinh_Attack.png'),
+      require('../assets/pets/ice/attack/Lv2_Phat_Trien_Attack.png'),
+      require('../assets/pets/ice/attack/Lv3_Nang_Cao_Attack.png'),
+      require('../assets/pets/ice/attack/Lv4_Truong_Thanh_Attack.png'),
+      require('../assets/pets/ice/attack/Lv5_Dai_Than_Attack.png'),
+      require('../assets/pets/ice/attack/Lv6_Vua_Bang_Attack.png'),
+    ],
+    turtle: [
+      require('../assets/pets/grass/attack/Lv0_Trung_Pet_Attack.png'),
+      require('../assets/pets/grass/attack/Lv1_So_Sinh_Attack.png'),
+      require('../assets/pets/grass/attack/Lv2_Phat_Trien_Attack.png'),
+      require('../assets/pets/grass/attack/Lv3_Nang_Cao_Attack.png'),
+      require('../assets/pets/grass/attack/Lv4_Truong_Thanh_Attack.png'),
+      require('../assets/pets/grass/attack/Lv5_Dai_Than_Attack.png'),
+      require('../assets/pets/grass/attack/Lv6_Vua_Co_Attack.png'),
     ],
   },
   walk: {

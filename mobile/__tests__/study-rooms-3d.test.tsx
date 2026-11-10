@@ -106,7 +106,7 @@ describe('the pet follows the session', () => {
     expect(screen.getByLabelText('Phòng tập trung, Aqua đang học cùng bạn')).toBeTruthy();
     view.rerender(shell(<FocusRoom petId="fox" petName="Aqua" petLevel={3} resting compact userId={1} />));
     expect(await screen.findByTestId('room-pet-state-rest')).toBeTruthy();
-    expect(lastPet()).toMatchObject({ studying: false, still: true }); // no study strip on a break
+    expect(lastPet()).toMatchObject({ studying: false, resting: true }); // no study strip on a break: it sits (its sit strip, or its still artwork)
     await waitFor(() => expect(request).toHaveBeenCalled());
   });
 

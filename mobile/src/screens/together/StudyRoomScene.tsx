@@ -103,7 +103,7 @@ const SeatPet = memo(function SeatPet({ pet, level, size, mode, still, celebrate
   if (!pet) return <View style={[styles.initial, { width: size * 0.62, height: size * 0.62, borderRadius: size * 0.31 }]} testID="study-room-no-pet">{name === null ? <Ionicons name="paw" size={size * 0.3} color={t.accent} /> : <Text style={[styles.initialText, { fontSize: size * 0.3 }]}>{(name.trim()[0] ?? '?').toUpperCase()}</Text>}</View>;
   return (
     <Animated.View style={{ transformOrigin: '50% 100%', transform: actTransform(party.values, size) }}>
-      <PetArt pet={pet} size={size} stage={level} studying={mode === 'study' && !still && !party.on} still={still || mode === 'rest' || mode === 'paused' || mode === 'away'} cheer={celebrate ? party.cheer : undefined} />
+      <PetArt pet={pet} size={size} stage={level} studying={mode === 'study' && !still && !party.on} still={still || mode === 'paused' || mode === 'away'} resting={mode === 'rest'} cheer={celebrate ? party.cheer : undefined} />
     </Animated.View>
   );
 });

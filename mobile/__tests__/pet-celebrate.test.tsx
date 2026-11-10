@@ -21,8 +21,10 @@ import { mockServer } from '../test/mockServer';
 
 const stagesOf = (king: string) => ['Lv0_Trung_Pet', 'Lv1_So_Sinh', 'Lv2_Phat_Trien', 'Lv3_Nang_Cao', 'Lv4_Truong_Thanh', 'Lv5_Dai_Than', king];
 /** The pets with a drawn celebration: id, assets folder, its levels. */
-const DRAWN = [['cat', 'mist', stagesOf('Lv6_Vua_Suong')], ['fox', 'fire', stagesOf('Lv6_Vua_Lua')]] as const;
+const DRAWN = [['cat', 'mist', stagesOf('Lv6_Vua_Suong')], ['fox', 'fire', stagesOf('Lv6_Vua_Lua')], ['bunny', 'electric', stagesOf('Lv6_Vua_Dien')], ['penguin', 'ice', stagesOf('Lv6_Vua_Bang')], ['turtle', 'grass', stagesOf('Lv6_Vua_Co')]] as const;
 const DRAWN_IDS = DRAWN.map(([id]) => id);
+// An element can have its celebration drawn before its jump (the ice pet does): its jump is then the rig's own hop.
+const drawnJump = (id: string) => hasSprite(id, 3, 'jump');
 const { cols, rows, cycleMs } = SPRITE_LAYOUT.celebrate;
 const JUMP = SPRITE_LAYOUT.jump.cycleMs;
 const ms = (n: number) => act(() => { jest.advanceTimersByTime(n); });
@@ -54,16 +56,17 @@ it('keeps the idle until the sheet has loaded, rather than a pet that vanishes',
 });
 
 describe('the strips', () => {
-  it('has one for each level of the mist and fire pets, named after it, and none for the other elements', () => {
+  it('has one for each level of the mist, fire, electric and ice pets, named after it, and none for the other elements', () => {
     for (const [id, folder, stages] of DRAWN) stages.forEach((name, stage) => {
       expect(JSON.stringify(petSprite(id, stage, 'celebrate'))).toContain(`${folder}/celebrate/${name}_Celebrate`);
       expect(drawnCelebrateMs(id, stage)).toBe(cycleMs);
-      expect(drawnActions(id, stage)).toEqual({ attackStrip: true, jumpStrip: true, celebrateStrip: true });
+      expect(drawnActions(id, stage)).toEqual({ attackStrip: true, jumpStrip: hasSprite(id, stage, 'jump'), celebrateStrip: true });
     });
     for (const pet of PETS.filter((p) => !(DRAWN_IDS as readonly string[]).includes(p.id))) for (let stage = 0; stage <= 6; stage++) {
       expect(hasSprite(pet.id, stage, 'celebrate')).toBe(false);
       expect(drawnCelebrateMs(pet.id, stage)).toBe(0);
-      expect(drawnActions(pet.id, stage)).toEqual({ attackStrip: false, jumpStrip: false, celebrateStrip: false });
+      // An element can have its attack and jump drawn before its celebration (the electric pet does).
+      expect(drawnActions(pet.id, stage)).toEqual({ attackStrip: hasSprite(pet.id, stage, 'attack'), jumpStrip: hasSprite(pet.id, stage, 'jump'), celebrateStrip: false });
     }
     expect(drawnCelebrateMs('cat', 3, true)).toBe(0); // "reduce motion": the pet stays still
     expect(drawnCelebrateMs('fox', 3, true)).toBe(0);
@@ -109,7 +112,7 @@ describe('PetArt', () => {
 
   it('leaves everything else as it was: other elements, and pets out of a game', () => {
     const cheer = new Animated.Value(0);
-    for (const pet of ['turtle', 'penguin', 'bunny', 'dolphin']) {
+    for (const pet of ['dolphin']) {
       const { unmount } = render(<PetArt pet={pet} size={66} stage={3} cheer={cheer} />);
       expect(cheerImage()).toBeUndefined();
       unmount();
@@ -136,7 +139,7 @@ describe('PetArt', () => {
     expect(visibility(idle())).toBe(1);
   });
 
-  it.each(DRAWN_IDS)('%s shows one action at a time when several are given', (id) => {
+  it.each(DRAWN_IDS.filter(drawnJump))('%s shows one action at a time when several are given', (id) => {
     const cheer = new Animated.Value(0.5), leap = new Animated.Value(0.5);
     render(<PetArt pet={id} size={66} stage={3} cheer={cheer} leap={leap} />);
     expect(visibility(imageOf('Jump'))).toBe(1);
@@ -297,13 +300,13 @@ describe('in the games', () => {
       for (const name of ['Attack', 'Jump', 'Celebrate']) if (shown(name) > 0 && order[order.length - 1] !== name) order.push(name);
       if (shown() > 0) frames.push(frameOf(cheerImage(), windowOf(56)));
     }
-    expect(order).toEqual(['Attack', 'Jump', 'Celebrate']);
+    expect(order).toEqual(drawnJump(id) ? ['Attack', 'Jump', 'Celebrate'] : ['Attack', 'Celebrate']);
     expect([...new Set(frames)]).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
     expect(shown()).toBe(0);
   });
 
   it('Bắn từ: a pet of another element has no strip', () => {
-    shoot('turtle');
+    shoot('dolphin');
     ms(3000);
     expect(cheerImage()).toBeUndefined();
   });
@@ -325,9 +328,9 @@ describe('in the games', () => {
   });
 
   it('Math Battle: a pet of another element is as before', () => {
-    const { rerender } = render(kingdom('turtle', 0));
+    const { rerender } = render(kingdom('dolphin', 0));
     ms(1200);
-    rerender(kingdom('turtle', 1));
+    rerender(kingdom('dolphin', 1));
     ms(1500);
     expect(cheerImage()).toBeUndefined();
   });
@@ -351,8 +354,9 @@ describe('in the games', () => {
     expect(cheered).toBe(true);
     ms(2500);
     rerender(<LabQuest {...props} done={2} petId={id} />);
+    // A drawn jump plays its strip; a pet without one hops and is cheered again.
     let jumped = false;
-    for (let t = 0; t < 1500 && !jumped; t += 30) { ms(30); jumped = shown('Jump') === 1; }
+    for (let t = 0; t < 1500 && !jumped; t += 30) { ms(30); jumped = (drawnJump(id) ? shown('Jump') : shown()) === 1; }
     expect(jumped).toBe(true);
   });
 
@@ -377,14 +381,14 @@ describe('in the games', () => {
         ms(20);
         for (const name of ['Jump', 'Celebrate']) if (shown(name) > 0 && order[order.length - 1] !== name) order.push(name);
       }
-      expect(order).toEqual(['Jump', 'Celebrate']);
+      expect(order).toEqual(drawnJump(id) ? ['Jump', 'Celebrate'] : ['Celebrate']);
       expect(shown()).toBe(0);
       expect(shown('Jump')).toBe(0);
     });
 
     it.each(DRAWN_IDS)('%s, the stage not completed: no celebration', async (id) => {
       await show(id, 'abandoned');
-      expect(imageOf('Jump')).toBeTruthy(); // on stage, as for a stage completed: it just does not play
+      if (drawnJump(id)) expect(imageOf('Jump')).toBeTruthy(); // on stage, as for a stage completed: it just does not play
       for (let t = 0; t < 2400; t += 40) {
         ms(40);
         expect(shown()).toBe(0);

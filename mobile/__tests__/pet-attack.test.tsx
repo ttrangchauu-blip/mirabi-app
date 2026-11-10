@@ -20,7 +20,7 @@ jest.mock('../src/games/engine/sfx', () => ({ ...jest.requireActual('../src/game
 
 const stagesOf = (king: string) => ['Lv0_Trung_Pet', 'Lv1_So_Sinh', 'Lv2_Phat_Trien', 'Lv3_Nang_Cao', 'Lv4_Truong_Thanh', 'Lv5_Dai_Than', king];
 /** The pets with a drawn attack: id, assets folder, its levels. */
-const DRAWN = [['cat', 'mist', stagesOf('Lv6_Vua_Suong')], ['fox', 'fire', stagesOf('Lv6_Vua_Lua')]] as const;
+const DRAWN = [['cat', 'mist', stagesOf('Lv6_Vua_Suong')], ['fox', 'fire', stagesOf('Lv6_Vua_Lua')], ['bunny', 'electric', stagesOf('Lv6_Vua_Dien')], ['penguin', 'ice', stagesOf('Lv6_Vua_Bang')], ['turtle', 'grass', stagesOf('Lv6_Vua_Co')]] as const;
 const DRAWN_IDS = DRAWN.map(([id]) => id);
 const { cols, cycleMs } = SPRITE_LAYOUT.attack;
 const WINDUP = attackWindupMs('cat', 3);
@@ -59,7 +59,7 @@ it('keeps the idle until the sheet has loaded, rather than a pet that vanishes',
 });
 
 describe('the strips', () => {
-  it('has one for each level of the mist and fire pets, named after it, and none for the other elements', () => {
+  it('has one for each level of the mist, fire and electric pets, named after it, and none for the other elements', () => {
     for (const [id, folder, stages] of DRAWN) stages.forEach((name, stage) => {
       expect(JSON.stringify(petSprite(id, stage, 'attack'))).toContain(`${folder}/attack/${name}_Attack`);
       expect(attackWindupMs(id, stage)).toBe((cycleMs * ATTACK_RELEASE_FRAME) / cols);
@@ -110,7 +110,7 @@ describe('PetArt', () => {
 
   it('leaves everything else as it was: other elements, and pets out of a game', () => {
     const strike = new Animated.Value(0);
-    for (const pet of ['turtle', 'penguin', 'bunny', 'dolphin']) {
+    for (const pet of ['dolphin']) {
       const { unmount } = render(<PetArt pet={pet} size={66} stage={3} strike={strike} />);
       expect(attackImage()).toBeUndefined();
       unmount();
@@ -286,7 +286,7 @@ describe('in the falling-word games', () => {
   });
 
   it('a pet of another element fires as before, with no strip', () => {
-    shoot('turtle');
+    shoot('dolphin');
     ms(16 * 25);
     expect(attackImage()).toBeUndefined();
     expect(bulletsOut()).toBeGreaterThan(0);
@@ -330,9 +330,9 @@ describe('in the other games with an attack', () => {
   });
 
   it('Math Battle: a pet of another element still casts, its strike as quick as before', () => {
-    const { rerender } = render(kingdom('turtle', 0));
+    const { rerender } = render(kingdom('dolphin', 0));
     ms(1200);
-    rerender(kingdom('turtle', 1));
+    rerender(kingdom('dolphin', 1));
     expect(attackImage()).toBeUndefined();
     expect(soundAt('hit', 1000)).toBeLessThan(WINDUP + 150);
   });
@@ -351,8 +351,8 @@ describe('in the other games with an attack', () => {
   });
 
   it('the forest rescue: a pet of another element breaks it at once', () => {
-    const { rerender } = render(forest('turtle', 0));
-    rerender(forest('turtle', 1));
+    const { rerender } = render(forest('dolphin', 0));
+    rerender(forest('dolphin', 1));
     expect(mockSound).toHaveBeenCalledWith('hit');
     expect(attackImage()).toBeUndefined();
   });
@@ -369,8 +369,8 @@ describe('in the other games with an attack', () => {
   });
 
   it('Space Adventure: a pet of another element fires at once', () => {
-    const { rerender } = render(space('turtle', 0));
-    rerender(space('turtle', 1));
+    const { rerender } = render(space('dolphin', 0));
+    rerender(space('dolphin', 1));
     expect(mockSound).toHaveBeenCalledWith('shot');
     expect(attackImage()).toBeUndefined();
   });

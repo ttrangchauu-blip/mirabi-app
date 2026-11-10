@@ -41,7 +41,7 @@ type Props = {
   celebrate?: number;
   /** Which room's canvas: Phòng cá nhân (default) or the Focus Space room. */
   kind?: RoomKind;
-  /** At its desk on a break (the focus room): its still artwork, lowered behind the desk, with a small moon. */
+  /** At its desk on a break (the focus room): sitting (its sit strip, or its still artwork), lowered behind the desk, with a small moon. */
   resting?: boolean;
   pet: RoomPet;
   pose: Pose;
@@ -708,8 +708,8 @@ function ScenePet({ pet, spot, k, pose, resting: atDeskResting = false, seatIdle
         { scaleX: breath.interpolate({ inputRange: [-1, 1], outputRange: [1, 0.996] }) },
         // The walk strips face right; walking left mirrors it. Standing still it faces the room again.
         { scaleX: moving ? facing : 1 }] }}>
-        {/* A resting pet has no drawn sleep strip, so it keeps its still artwork (with a small moon). */}
-        <Art pet={pet.id} size={size} stage={pet.level} studying={shown.studying && canStudy} still={shown.still} walking={shown.walking}
+        {/* A resting pet sits and dozes off when it has a drawn sit strip; otherwise it keeps its still artwork (with a small moon either way). */}
+        <Art pet={pet.id} size={size} stage={pet.level} studying={shown.studying && canStudy} resting={shown.still} walking={shown.walking}
           phase={shown.walking ? phase : undefined} cheer={celebrate ? party.cheer : undefined} />
       </Animated.View>
       </Animated.View>

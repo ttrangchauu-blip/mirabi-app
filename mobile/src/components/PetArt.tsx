@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Image, ImageSourcePropType, View } from 'react-native';
 import { petById, PetId } from '../pets';
-import { ACTION_WINDOW, moveActivity, PetAction, PetActivity, petSprite, SPRITE_LAYOUT, SpriteLayout, stageIndex, WALK_CYCLE_MS } from '../petSprites';
+import { ACTION_WINDOW, moveActivity, PetAction, PetActivity, petSprite, REST_WINDOW, SPRITE_LAYOUT, SpriteLayout, stageIndex, WALK_CYCLE_MS } from '../petSprites';
 import { restartFromZero } from '../world/motion';
 import { useReduceMotion } from './useReduceMotion';
 
 type Props = { pet?: string | null; size: number; stage?: number; /** No idle motion (e.g. small picker cards). */ still?: boolean; /** Add a visible alternating gait while the pet is exploring. */ walking?: boolean;
   /** Play the pet's study strip (reading its book) when it has one. */ studying?: boolean;
+  /** Sitting down for a break: plays the pet's sit strip when it has one, otherwise holds the still artwork (as `still`). */ resting?: boolean;
   /** In a game, the pet darting right (1) or left (-1): plays its move strip for that way when it has one, otherwise
    * it walks (and the caller mirrors the walk strip for left, see hasSprite). */ moving?: 1 | -1;
   /** With `moving`: an unhurried stroll rather than a dart, the same strip at half speed. */ strolling?: boolean;
@@ -188,24 +189,41 @@ function ActionStrip({ action, sheet, size, value, facing, children }: { action:
   </View>;
 }
 
+/** A strip that plays in a loop in place of the idle but is drawn in a frame `window` times the idle's (same centre, same
+ * bottom edge), as the actions are: the sit strip, whose ears reach higher. The still artwork shows, at the idle's size,
+ * until the sheet has loaded. */
+function WideStrip({ sheet, size, window, layout, paused, placeholder }: { sheet: ImageSourcePropType; size: number; window: number;
+  layout: SpriteLayout; paused: boolean; placeholder: ImageSourcePropType }) {
+  const [loadedSheet, setLoadedSheet] = useState<ImageSourcePropType | null>(null);
+  const ready = loadedSheets.has(sheet) || loadedSheet === sheet;
+  const inset = Math.round((size * (window - 1)) / 2);
+  return <View style={{ width: size, height: size }}>
+    {!ready && <Image source={placeholder} style={{ position: 'absolute', left: 0, top: 0, width: size, height: size }} resizeMode="contain" />}
+    <View pointerEvents="none" style={{ position: 'absolute', left: -inset, bottom: 0 }}>
+      <SpriteCycle source={sheet} size={size + inset * 2} layout={layout} paused={paused} naturalRest={IDLE_REST} onLoaded={() => setLoadedSheet(sheet)} />
+    </View>
+  </View>;
+}
+
 /** The illustrated pet at its evolution stage. It plays its drawn idle / walk / study sheet when it has one; otherwise
  * it gently floats and sways, or bobs while walking. Static (first frame) when "reduce motion" is on. */
-export function PetArt({ pet: petId, size: rawSize, stage = 1, still: stillProp, walking: walkingProp = false, studying = false, moving,
+export function PetArt({ pet: petId, size: rawSize, stage = 1, still: stillProp, walking: walkingProp = false, studying = false, resting = false, moving,
   strolling = false, silhouette = false, phase, strike, strikeFacing, leap, cheer }: Props) {
   const size = wholePixels(rawSize);
   const reduceMotion = useReduceMotion();
-  const still = stillProp || silhouette;
+  const restSheet = resting && !stillProp && !silhouette ? petSprite(petId, stage, 'rest') : undefined;
+  const still = stillProp || silhouette || (resting && !restSheet);
   // `still` wins over `moving`: a paused or finished game keeps the pet standing, not running on the spot.
   const move = moving && !still ? moveActivity(moving) : null;
   const drawnMove = !!move && !!petSprite(petId, stage, move);
   const walking = walkingProp || (!!move && !drawnMove);
-  const activity: PetActivity | null = drawnMove ? move : walking ? 'walk' : studying ? 'study' : still ? null : 'idle';
+  const activity: PetActivity | null = drawnMove ? move : walking ? 'walk' : restSheet ? 'rest' : studying ? 'study' : still ? null : 'idle';
   const sprite = activity ? petSprite(petId, stage, activity) : undefined;
   const animate = !still && !reduceMotion && !sprite;
   const walk = walking && !reduceMotion && !sprite;
   // An egg's sheets change little from frame to frame, so the egg also breathes, swelling up from where it sits.
   // (Walking and moving already have their own bounce.)
-  const eggBreath = !!sprite && (activity === 'idle' || activity === 'study') && stageIndex(stage) === 0 && !still && !reduceMotion;
+  const eggBreath = !!sprite && (activity === 'idle' || activity === 'study' || activity === 'rest') && stageIndex(stage) === 0 && !still && !reduceMotion;
   const swing = useRef(new Animated.Value(0.5)).current;
   const breathe = useRef(new Animated.Value(0)).current;
   const gait = useRef(new Animated.Value(0)).current;
@@ -249,9 +267,11 @@ export function PetArt({ pet: petId, size: rawSize, stage = 1, still: stillProp,
     // Walking in step (`phase`) only for the strips that move it; a new key when the driver changes, so a strip never
     // swaps a natively driven frame for one set from JS.
     const paced = activity === 'walk' || activity === 'moveRight' || activity === 'moveLeft' ? phase : undefined;
-    const strip = <SpriteCycle key={paced ? 'paced' : 'clock'} source={sprite} size={size}
-      layout={drawnMove && strolling ? { ...layout, cycleMs: layout.cycleMs * 2 } : layout}
-      paused={reduceMotion} placeholder={petStageArt(petId, stage)} phase={paced} naturalRest={activity === 'idle' ? IDLE_REST : undefined} />;
+    const strip = activity === 'rest'
+      ? <WideStrip sheet={sprite} size={size} window={REST_WINDOW} layout={layout} paused={reduceMotion} placeholder={petStageArt(petId, stage)} />
+      : <SpriteCycle key={paced ? 'paced' : 'clock'} source={sprite} size={size}
+        layout={drawnMove && strolling ? { ...layout, cycleMs: layout.cycleMs * 2 } : layout}
+        paused={reduceMotion} placeholder={petStageArt(petId, stage)} phase={paced} naturalRest={activity === 'idle' ? IDLE_REST : undefined} />;
     body = !eggBreath ? strip : <Animated.View style={{ transformOrigin: '50% 100%', transform: [
       { scaleX: breathe.interpolate({ inputRange: [0, 1], outputRange: [1, 0.985] }) },
       { scaleY: breathe.interpolate({ inputRange: [0, 1], outputRange: [1, 1.04] }) },

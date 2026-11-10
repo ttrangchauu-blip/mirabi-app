@@ -16,7 +16,7 @@ import { WordField } from '../src/screens/learning/games/wordField';
 
 const stagesOf = (king: string) => ['Lv0_Trung_Pet', 'Lv1_So_Sinh', 'Lv2_Phat_Trien', 'Lv3_Nang_Cao', 'Lv4_Truong_Thanh', 'Lv5_Dai_Than', king];
 /** The pets with a drawn jump: id, assets folder, its levels. */
-const DRAWN = [['cat', 'mist', stagesOf('Lv6_Vua_Suong')], ['fox', 'fire', stagesOf('Lv6_Vua_Lua')]] as const;
+const DRAWN = [['cat', 'mist', stagesOf('Lv6_Vua_Suong')], ['fox', 'fire', stagesOf('Lv6_Vua_Lua')], ['bunny', 'electric', stagesOf('Lv6_Vua_Dien')], ['penguin', 'ice', stagesOf('Lv6_Vua_Bang')], ['turtle', 'grass', stagesOf('Lv6_Vua_Co')]] as const;
 const DRAWN_IDS = DRAWN.map(([id]) => id);
 const { cols, rows, cycleMs } = SPRITE_LAYOUT.jump;
 const FRAMES = cols * rows;
@@ -51,7 +51,7 @@ it('keeps the idle until the sheet has loaded, rather than a pet that vanishes',
 });
 
 describe('the strips', () => {
-  it('has one for each level of the mist and fire pets, named after it, and none for the other elements', () => {
+  it('has one for each level of every drawn pet, named after it, and none for the other elements', () => {
     for (const [id, folder, stages] of DRAWN) stages.forEach((name, stage) => {
       expect(JSON.stringify(petSprite(id, stage, 'jump'))).toContain(`${folder}/jump/${name}_Jump`);
       expect(drawnJumpMs(id, stage)).toBe(cycleMs);
@@ -86,8 +86,8 @@ describe('the strips', () => {
     for (const [, folder, stages] of DRAWN) for (const name of stages) {
       const png = PNG.sync.read(fs.readFileSync(path.join(__dirname, `../assets/pets/${folder}/jump/${name}_Jump.png`)));
       const cell = png.width / cols;
-      // How low each frame reaches. The fire egg leaves its nest on the ground as it leaps, so for it: how high.
-      const fromTop = folder === 'fire' && name === 'Lv0_Trung_Pet';
+      // How low each frame reaches. The fire, electric, ice and grass eggs leave their nest on the ground as they leap, so for them: how high.
+      const fromTop = (folder === 'fire' || folder === 'electric' || folder === 'ice' || folder === 'grass') && name === 'Lv0_Trung_Pet';
       const edge = Array.from({ length: FRAMES }, (_, frame) => {
         const x0 = (frame % cols) * cell, y0 = Math.floor(frame / cols) * cell;
         for (let i = 0; i < cell; i++) {
@@ -127,7 +127,7 @@ describe('PetArt', () => {
 
   it('leaves everything else as it was: other elements, and pets out of a game', () => {
     const leap = new Animated.Value(0);
-    for (const pet of ['turtle', 'penguin', 'bunny', 'dolphin']) {
+    for (const pet of ['dolphin']) {
       const { unmount } = render(<PetArt pet={pet} size={66} stage={3} leap={leap} />);
       expect(jumpImage()).toBeUndefined();
       unmount();
@@ -291,7 +291,7 @@ describe('in the games', () => {
   });
 
   it('Bắn từ: a pet of another element has no jump strip', () => {
-    shoot('turtle');
+    shoot('dolphin');
     ms(1600);
     expect(jumpImage()).toBeUndefined();
   });
@@ -308,8 +308,8 @@ describe('in the games', () => {
   });
 
   it('Time Traveler: a pet of another element keeps its hop', () => {
-    const { rerender } = render(<TimeQuest {...props} done={0} petId="turtle" />);
-    rerender(<TimeQuest {...props} done={1} petId="turtle" />);
+    const { rerender } = render(<TimeQuest {...props} done={0} petId="dolphin" />);
+    rerender(<TimeQuest {...props} done={1} petId="dolphin" />);
     ms(cycleMs / 2);
     expect(jumpImage()).toBeUndefined();
   });
