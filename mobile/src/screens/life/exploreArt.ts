@@ -4,7 +4,9 @@ import { WALK_CYCLE_MS } from '../../petSprites';
 type Picture = { day: ImageSourcePropType; night: ImageSourcePropType; x: number; y: number; w: number; h: number };
 
 /**
- * Khám phá's valley: rendered 3D (`scripts/render-scenes/scenes/scene-wild.js`, `cut-wild.mjs` prints the boxes and the road), every box a share of a whole picture.
+ * The valley of the pet's walk, for Khám phá and for the walk card of Trang chủ (Valley.tsx), in the walk's look: round trees, pines, a blossom,
+ * a white fence, an earth path and a speckled lawn. Rendered 3D 4048 wide, sharp on a phone 2400 pixels tall (`scripts/render-scenes/scenes/scene-wild.js`,
+ * `cut-wild.mjs` prints the boxes and the road), every box a share of a whole picture.
  * Everything in a picture repeats across its width, so any picture of a layer can follow any other: the road comes in three stretches, the hills in two, the near flowers in two.
  * They go by at different speeds, so the same view does not come round again for a long while. No sky in them: the app draws the real one.
  */
@@ -79,6 +81,22 @@ export function valleyLayout(width: number, height: number) {
   const wide = tall * WIDE;
   const top = Math.min(height * SKY_SHARE, height - BELOW_ROAD - lowest * tall);
   return { wide, tall, top, bottom: top + tall, pet: Math.round(Math.max(84, Math.min(124, height * 0.128))), ridge: RIDGE };
+}
+
+/** Trang chủ's walk card shows the same valley in a smaller window: the road low in it, the hills and their trees above, a strip of sky. */
+const CARD_TALL = 2.1;
+/** The row of the card where the road is, at its first point. */
+const CARD_ROAD = 0.8;
+/** Where the pet walks across the card: a little to the left, the road ahead of it. */
+export const CARD_WALK_X = 0.3;
+/** The row of the picture where the far hills meet the sky: the sun rises and sets there on the card. */
+export const CARD_HORIZON = 0.17;
+/** The pet's size against the picture's height, as Khám phá has it on a phone (12.8% of a screen over a picture 82% of it). */
+const CARD_PET = 0.156;
+export function cardLayout(width: number, height: number) {
+  const tall = Math.max(height * CARD_TALL, (width * 1.05) / WIDE);
+  const top = height * CARD_ROAD - ROADS[0][0][1] * tall;
+  return { wide: tall * WIDE, tall, top, bottom: top + tall, pet: Math.round(tall * CARD_PET), ridge: RIDGE };
 }
 
 /** The pace of the walk: a whole number of strip loops per picture, so the road moves exactly as fast as its feet. */

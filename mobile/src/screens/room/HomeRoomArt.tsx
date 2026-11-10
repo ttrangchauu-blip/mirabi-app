@@ -9,6 +9,7 @@ import { GlassSky } from '../../world/GlassSky';
 import { HOME_FLOORS, HOME_ITEMS, HOME_WALLS, type Box, type HomePlate, type HomeVariant, type Picture, type SwayPart } from './homePlates';
 import { HOME_HITS } from './homeHits';
 import type { RoomDrawing } from './RoomScene';
+import { pctOrigin } from '../../ui/transformOrigin';
 
 /**
  * Nhà của Pet as rendered 3D pictures (scripts/render-scenes, scene-home.js): a cutaway room seen from a little above, its wall and floor
@@ -31,7 +32,7 @@ function Sway({ origin, deg, ms, children }: { origin: [number, number]; deg: nu
   const { level } = useWorldMotion();
   const swing = useSwing({ ms, rest: [400, 3200], enabled: level === 'full' });
   return (
-    <Animated.View pointerEvents="none" testID="room-sway" style={[s.fill, { transformOrigin: `${pct(origin[0], CW)} ${pct(origin[1], CH)}`, transform: [
+    <Animated.View pointerEvents="none" testID="room-sway" style={[s.fill, { transformOrigin: pctOrigin((origin[0] / CW) * 100, (origin[1] / CH) * 100), transform: [
       { rotate: swing.interpolate({ inputRange: [-1, 1], outputRange: [`${-deg}deg`, `${deg}deg`] }) }] }]}>
       {children}
     </Animated.View>
@@ -56,7 +57,7 @@ function ClockHands({ x, y }: { x: number; y: number }) {
 function Placed({ p, plate, children }: { p: Placement; plate: HomePlate; children: React.ReactNode }) {
   const [ax, ay] = plate.anchor;
   return (
-    <View pointerEvents="none" style={[s.layer, { left: pct(p.x - ax, CW), top: pct(p.y - ay, CH), transformOrigin: `${pct(ax, CW)} ${pct(ay, CH)}`,
+    <View pointerEvents="none" style={[s.layer, { left: pct(p.x - ax, CW), top: pct(p.y - ay, CH), transformOrigin: pctOrigin((ax / CW) * 100, (ay / CH) * 100),
       transform: [{ rotate: `${p.rotate ?? 0}deg` }, { scaleX: p.flip ? -1 : 1 }] }]}>{children}</View>
   );
 }

@@ -1,6 +1,8 @@
-// Khám phá: an open valley with few trees, seen from far back through one real camera, that never ends. Everything is laid out by the picture's own columns `u`
+// Khám phá: the valley of the walk on the home screen (scene-walk.js), its round trees, pines, blossom, white fence, earth path and speckled lawn,
+// seen from far back through one real camera, and never ending. Everything is laid out by the picture's own columns `u`
 // and by depth, and everything repeats with `u`: its noise, its road and its hills. A picture's right edge therefore meets the left edge of any other picture of the same layer,
-// and the app slides them past at speeds that follow their depth. `&part=` far (mountains), mid (hills, the few trees, a stream), land (road and meadow), near (flowers close by).
+// and the app slides them past at speeds that follow their depth. `&part=` far (soft far hills and a wood), mid (hills and their trees), land (the path, the trees and
+// bushes along it, the lawn), near (bushes and flowers close by).
 // `&seg=0..2` which stretch of road and meadow, `&hill=0..1` which hills, `&front=0..1` which flowers. The sky is left out: the app draws the real one.
 // `&still=1` mid without what sways; `&only=name` one of them alone for its mask. `&crop=x,y,w,h&fw=&fh=` a piece of the full picture.
 import { kit } from './kit.js';
@@ -24,10 +26,10 @@ export async function build({ THREE, scene, W, H, light }) {
   const has = (p) => !only && (part === 'all' || part === p);
   const night = light === 'night';
   if (night) sky({ top: 0x35447e, mid: 0x46558e, low: 0x262c48, power: 0.82, sun: { dir: [-0.4, 0.75, 0.45], size: 14, power: 8, color: 0xbcd0ff } });
-  else sky({ top: 0xa6d8fa, mid: 0xeaf6fc, low: 0xa8c47a, power: 0.86, sun: { dir: [-0.56, 0.7, 0.36], size: 9, power: 40, color: 0xfff2dc } });
+  else sky({ top: 0x8fbfee, mid: 0xdcebf4, low: 0x8f9c7c, power: 0.72, sun: { dir: [-0.62, 0.62, 0.5], size: 9, power: 46, color: 0xfff0d8 } });
   const v = village(THREE, scene, { night, start: 83 + seg * 7 + hill * 11 + front * 13 });
-  const { reseed, rnd, between, lumps, tmp, place, cyl, blob, LEAF, roundTree, finish } = v;
-  LEAF.vivid = [0x4c9a2c, 0xc6e650]; LEAF.bright = [0x3f8f34, 0xa9dc4e]; LEAF.pink = [0xe58bb4, 0xffd9e8]; LEAF.far = [0x2f7f4e, 0x74b862]; LEAF.pine = [0x276e52, 0x6fb587]; LEAF.leafy = [0x37893a, 0x8fce52]; LEAF.gold = [0xd2a64a, 0xf6dd8c];
+  // The walk's own trees and colours (village.js): oak, lime, deep, blossom, gold and pines.
+  const { reseed, rnd, between, lumps, tmp, place, box, cyl, blob, LEAF, roundTree, pine, tones, finish } = v;
 
   const depthAt = (r) => (EYE * FOCAL) / (r - HORIZON);
   // A picture's column goes by the depth along the camera's axis, not along the ground: the pitch makes them differ, most of all near the camera. With this one, a column means the same at every depth, and pictures meet.
@@ -65,9 +67,9 @@ export async function build({ THREE, scene, W, H, light }) {
   const hillY = (u, d) => { const t = smooth(26, 92, d), own = inside(u, 0.14), roll = 0.9 + 0.3 * wave(u, 3, 0.6) + own * (0.62 * wave(u, 2, 0.6 + hill * 2) + 0.3 * wave(u, 5, 2 + hill) + 0.12 * wave(u, 11, hill)); return t * (2.9 + roll * 1.25) + 0.22 * smooth(26, 50, d) * (0.5 * wave(u, 2, d * 0.09) + own * 0.5 * wave(u, 4, d * 0.09 + hill)); };
   // The stream: comes down from the hills, runs behind the meadow, and goes back up into them, so it never reaches the picture's edge.
   const streamD = (u) => 27.5 + 84 * Math.pow(Math.abs(Math.cos(Math.PI * u)), 1.5) + 2.2 * wave(u, 4, 1) + 1.1 * wave(u, 9, 2);
-  const hasStream = hill === 0;
+  const hasStream = false; // The walk has none.
 
-  const A = new THREE.Color(0x76b652), B = new THREE.Color(0x8ac45c), C = new THREE.Color(0xa4d26c), Dry = new THREE.Color(0xc4dc72), Deep = new THREE.Color(0x4f9c3c), Far = new THREE.Color(0x96cf7a), Sand = new THREE.Color(0xddc99c), Sand2 = new THREE.Color(0xeadbb4), Wet = new THREE.Color(0xbba77c), Water = new THREE.Color(night ? 0x5f8fd0 : 0x74cdee), Shine = new THREE.Color(night ? 0x93b6e8 : 0xc6eef9), Bank = new THREE.Color(0xc9d596);
+  const A = new THREE.Color(0x7fae5c), B = new THREE.Color(0x9cc26c), C = new THREE.Color(0xb3cc7e), Dry = new THREE.Color(0xc2cf80), Deep = new THREE.Color(0x6a9e50), Far = new THREE.Color(0xa6c88e), Sand = new THREE.Color(0xc9b28a), Sand2 = new THREE.Color(0xdccaa6), Wet = new THREE.Color(0xb39c76), Water = new THREE.Color(night ? 0x5f8fd0 : 0x74cdee), Shine = new THREE.Color(night ? 0x93b6e8 : 0xc6eef9), Bank = new THREE.Color(0xc9d596);
   // Where the second stretch has its flower field and the third its long dry grass, tinting the ground under them.
   const fieldAt = (u, d) => (seg !== 1 ? 0 : inside(u, 0.16) * smooth(5.5, 7.5, d) * (1 - smooth(11.5, 12.8, d)) * (0.72 + grain(u, d, 0.9, 8) * 0.5));
   const dryAt = (u, d) => (seg !== 2 ? 0 : inside(u, 0.2) * (1 - smooth(10, 12, d)) * Math.max(0, 0.5 + grain(u, d, 0.22, 9) * 0.8));
@@ -122,42 +124,54 @@ export async function build({ THREE, scene, W, H, light }) {
   const bothSides = (u, fn, m = 0.016) => { fn(u); if (u < m) fn(u + 1); else if (u > 1 - m) fn(u - 1); };
   const tuftAt = (u, d, tall, y = 0, deep = 0.72, tip = 0xbfe072, count = 5) => bothSides(u, (w) => tuftOnce(w, d, tall, y, deep, tip, count));
   const disc = new THREE.CylinderGeometry(1, 0.9, 0.2, 7), heart = new THREE.SphereGeometry(1, 6, 4);
+  /** A dot of a flower in the lawn, as on the walk. */
+  const dotGeo = new THREE.SphereGeometry(1, 8, 6);
+  const speck = (u, d, y, r, colour) => bothSides(u, (w) => place(dotGeo, colour, { x: xAt(w, d, y), y: y + r * 1.2, z: -d, sx: r, sy: r, sz: r }));
   const floret = (u, d, y, r, colour) => bothSides(u, (w) => { const x = xAt(w, d, y); place(disc, colour, { x, y, z: -d, rx: 0.62, sx: r, sy: r, sz: r }); place(heart, 0xf2c23a, { x, y: y + r * 0.2, z: -d + r * 0.15, sx: r * 0.42, sy: r * 0.3, sz: r * 0.42 }); });
+
+  // Far off, a tree is a few pixels: few triangles.
+  const puff = new THREE.IcosahedronGeometry(1, 1), spire = new THREE.ConeGeometry(1, 1, 7);
+  const shade = (dark, lit) => { const D = new THREE.Color(dark), L = new THREE.Color(lit); return (c, X, Y, Z, nx, ny) => c.copy(D).lerp(L, Math.max(0, Math.min(1, 0.45 + ny * 0.45 + lumps(X * 2, Y * 2, Z * 2) * 0.16))); };
+  const smallRound = (x, d, s, kind, y) => { const [D, L] = LEAF[kind], paint = shade(D, L); cyl(0.07 * s, 0.1 * s, 0.7 * s, 0x7a5a42, { x, y: y + 0.35 * s, z: -d, seg: 5 }); [[0, 1.0, 0.52], [-0.34, 0.8, 0.36], [0.34, 0.84, 0.38], [0.02, 1.42, 0.36]].forEach(([dx, dy, r]) => place(puff, paint, { x: x + dx * s, y: y + dy * s, z: -d, sx: r * s, sy: r * s * 0.92, sz: r * s })); };
+  const smallPine = (x, d, s, y) => { const [D, L] = LEAF.pine, paint = shade(D, L); cyl(0.05 * s, 0.07 * s, 0.3 * s, 0x6a4c38, { x, y: y + 0.15 * s, z: -d, seg: 5 }); [[0.42, 0.52, 0.7], [0.32, 0.92, 0.62], [0.2, 1.28, 0.54]].forEach(([r, h, t]) => place(spire, paint, { x, y: y + h * s, z: -d, sx: r * s, sy: t * s, sz: r * s })); };
 
   // ---------------------------------------------------------------- far
   // A range of mountains: real peaks and shoulders, paler towards the foot, where the air is thickest. Seen through a wedge, so it repeats with `u`.
   const ridge = (d, row, amp, tint, ph, pale = 0xd6edf6) => {
     const y0 = heightFor(row, d), g = new THREE.PlaneGeometry(1, 400, 1000, 60), v3 = g.attributes.position, span = amp * d;
-    const peaks = (u) => { const sharp = (k, p) => 1 - Math.abs(Math.sin(Math.PI * k * u + p)); return sharp(3, ph) * 0.62 + sharp(7, ph * 2) * 0.3 + sharp(17, ph * 3) * 0.13 + sharp(37, ph) * 0.05 - 0.55; };
+    // Rounded like the walk's far hills: soft swells, no peaks.
+    const peaks = (u) => wave(u, 2, ph) * 0.42 + wave(u, 3, ph * 2) * 0.3 + wave(u, 7, ph * 3) * 0.1 - 0.1;
     for (let i = 0; i < v3.count; i++) { const u = -0.2 + (v3.getX(i) + 0.5) * 1.4, t = (v3.getY(i) + 200) / 400, y = y0 - 400 + t * (400 + span * peaks(u)); v3.setXYZ(i, xAt(u, d, y), y, 0); }
     g.computeVertexNormals();
     const top = new THREE.Color(night ? new THREE.Color(tint).multiplyScalar(0.8).getHex() : tint), foot = new THREE.Color(night ? new THREE.Color(pale).multiplyScalar(0.42).getHex() : pale);
     place(g, (c, X, Y) => c.copy(top).lerp(foot, Math.max(0, Math.min(0.62, (y0 + span * 0.5 - Y) / (span * 1.6)))), { z: -d });
   };
   if (has('far')) {
-    ridge(600, 0.112, 0.062, 0x9ccdec, 1.1);
-    ridge(430, 0.15, 0.05, 0x7cb9e0, 3.4);
-    ridge(320, 0.183, 0.03, 0x62b0bf, 0.2, 0xbfe4dc);
-    ridge(240, 0.205, 0.012, 0x62b796, 2.1, 0xb0dfc4);
+    ridge(600, 0.16, 0.022, 0xc4e0d2, 1.1, 0xdcecef);
+    ridge(430, 0.18, 0.02, 0xa9cfae, 3.4, 0xcfe6dc);
+    ridge(300, 0.2, 0.014, 0x8fc08e, 0.2, 0xbfdcc0);
+    // A wood along the nearest far hills, as on the walk: few triangles, a few pixels each.
+    const crest = (u, d, row, amp, ph) => heightFor(row, d) + amp * d * (wave(u, 2, ph) * 0.42 + wave(u, 3, ph * 2) * 0.3 + wave(u, 7, ph * 3) * 0.1 - 0.1);
+    reseed(17);
+    for (let i = 0; i < 70; i++) {
+      const u = rnd(), d = 300 - between(0, 30), y = crest(u, 300, 0.2, 0.014, 0.2) - between(1, 4), s = d * between(0.016, 0.024), kind = ['oak', 'deep', 'lime'][Math.floor(rnd() * 3)], conifer = rnd() < 0.4;
+      bothSides(u, (w) => (conifer ? smallPine(xAt(w, d, y), d, s * 1.3, y) : smallRound(xAt(w, d, y), d, s, kind, y)), 0.03);
+    }
   }
 
   // ---------------------------------------------------------------- mid
   // The few trees of each hill picture, far from each other and of different kinds. The first few sway. Nothing tall is near the picture's edge.
   const SWAYS = hill === 0
-    ? { t1: { u: 0.17, d: 29, s: 2.05, k: 'vivid' }, t2: { u: 0.62, d: 31, s: 1.65, k: 'pink' }, t3: { u: 0.86, d: 30, s: 1.85, k: 'leafy' } }
-    : { t1: { u: 0.1, d: 31, s: 1.6, k: 'pink' }, t2: { u: 0.43, d: 29, s: 2.15, k: 'bright' }, t3: { u: 0.76, d: 30, s: 1.75, k: 'vivid' } };
+    ? { t1: { u: 0.17, d: 29, s: 2.05, k: 'oak' }, t2: { u: 0.62, d: 31, s: 1.75, k: 'blossom' }, t3: { u: 0.86, d: 30, s: 1.9, k: 'lime' } }
+    : { t1: { u: 0.1, d: 31, s: 1.7, k: 'blossom' }, t2: { u: 0.43, d: 29, s: 2.15, k: 'lime' }, t3: { u: 0.76, d: 30, s: 1.85, k: 'oak' } };
   const tree = (name) => { const t = SWAYS[name], x = xAt(t.u, t.d); reseed(100 + hill * 50 + name.charCodeAt(1) * 7); roundTree(x, -t.d, t.s, t.k, hillY(t.u, t.d) - 0.02); };
   if (has('mid')) {
     ground(0.262, 0.5, 700, 190, hillY); // From the row of a depth far past the crests: above the horizon a row has no ground.
-    // Far off, a tree is a few pixels: few triangles.
-    const puff = new THREE.IcosahedronGeometry(1, 1), spire = new THREE.ConeGeometry(1, 1, 7);
-    const shade = (dark, lit) => { const D = new THREE.Color(dark), L = new THREE.Color(lit); return (c, X, Y, Z, nx, ny) => c.copy(D).lerp(L, Math.max(0, Math.min(1, 0.45 + ny * 0.45 + lumps(X * 2, Y * 2, Z * 2) * 0.16))); };
-    const smallRound = (x, d, s, kind, y) => { const [D, L] = LEAF[kind], paint = shade(D, L); cyl(0.07 * s, 0.1 * s, 0.7 * s, 0x7a5a42, { x, y: y + 0.35 * s, z: -d, seg: 5 }); [[0, 1.0, 0.52], [-0.34, 0.8, 0.36], [0.34, 0.84, 0.38], [0.02, 1.42, 0.36]].forEach(([dx, dy, r]) => place(puff, paint, { x: x + dx * s, y: y + dy * s, z: -d, sx: r * s, sy: r * s * 0.92, sz: r * s })); };
-    const smallPine = (x, d, s, y) => { const [D, L] = LEAF.pine, paint = shade(D, L); cyl(0.05 * s, 0.07 * s, 0.3 * s, 0x6a4c38, { x, y: y + 0.15 * s, z: -d, seg: 5 }); [[0.42, 0.52, 0.7], [0.32, 0.92, 0.62], [0.2, 1.28, 0.54]].forEach(([r, h, t]) => place(spire, paint, { x, y: y + h * s, z: -d, sx: r * s, sy: t * s, sz: r * s })); };
     // A small group: [u, depth, how many, spread, size, kinds], with room between it and the next one.
+    // The walk has woods: groups of round trees and pines all along the hills, a blossom here and there.
     const groups = hill === 0
-      ? [[0.32, 58, 4, 0.03, 1.5, ['far', 'pine', 'leafy']], [0.46, 42, 3, 0.02, 1.35, ['pine', 'gold']], [0.74, 62, 3, 0.022, 1.5, ['far', 'pine']], [0.08, 70, 3, 0.024, 1.6, ['far', 'bright']]]
-      : [[0.25, 44, 3, 0.02, 1.4, ['leafy', 'pine']], [0.6, 62, 5, 0.035, 1.5, ['far', 'pine', 'pink']], [0.92, 52, 3, 0.02, 1.35, ['gold', 'far']], [0.36, 74, 3, 0.022, 1.6, ['far', 'pine']]];
+      ? [[0.3, 50, 6, 0.04, 1.6, ['deep', 'pine', 'oak']], [0.46, 40, 4, 0.025, 1.45, ['pine', 'lime']], [0.72, 56, 6, 0.04, 1.6, ['deep', 'pine', 'blossom']], [0.06, 64, 5, 0.03, 1.7, ['deep', 'oak']], [0.52, 74, 7, 0.06, 1.8, ['deep', 'pine']], [0.94, 46, 3, 0.02, 1.45, ['pine', 'deep']]]
+      : [[0.25, 42, 5, 0.03, 1.5, ['oak', 'pine']], [0.6, 58, 7, 0.05, 1.6, ['deep', 'pine', 'blossom']], [0.9, 50, 4, 0.025, 1.45, ['lime', 'deep']], [0.36, 72, 6, 0.05, 1.8, ['deep', 'pine']], [0.04, 60, 4, 0.03, 1.6, ['deep', 'oak']]];
     reseed(29 + hill);
     groups.forEach(([u0, d0, n, spread, size, kinds]) => {
       for (let i = 0; i < n; i++) {
@@ -167,11 +181,11 @@ export async function build({ THREE, scene, W, H, light }) {
     });
     if (!still) Object.keys(SWAYS).forEach(tree);
     reseed(53 + hill);
-    for (let i = 0; i < 2100; i++) {
+    // The lawn of the hills, speckled with flowers like the walk's.
+    for (let i = 0; i < 1100; i++) {
       const u = rnd(), d = between(24, 46), y = hillY(u, d);
-      if (hasStream && Math.abs(d - streamD(u)) < 1.2) continue;
-      if (rnd() < 0.2) floret(u, d, y + 0.1, 0.06, [0xfffdf2, 0xffc6dc, 0xffe36a, 0xffffff][Math.floor(rnd() * 4)]);
-      else tuftAt(u, d, d * 0.0115 * between(0.8, 1.3), y, 0.76, 0xbfe072, 3);
+      if (rnd() < 0.25) speck(u, d, y, d * 0.0018, tones[Math.floor(rnd() * 4)]);
+      else tuftAt(u, d, d * 0.009 * between(0.8, 1.2), y, 0.8, 0xa7c872, 3);
     }
   }
   if (only) { const f = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshBasicMaterial({ color: 0x000000 })); f.rotation.x = -Math.PI / 2; f.position.y = -0.05; f.userData.noMask = true; scene.add(f); tree(only); }
@@ -190,12 +204,19 @@ export async function build({ THREE, scene, W, H, light }) {
     ground(0.3, 1.06, 880, 330, landY);
     // The meadow's grass, in soft drifts: thin in the bare patches, none on the road. The third stretch is the long grass.
     reseed(73 + seg);
-    for (let n = 0; n < 9500; n++) {
+    for (let n = 0; n < 5200; n++) {
       const u = rnd(), r = 0.32 + Math.pow(rnd(), 1.15) * 0.7, d = depthAt(r);
       if (!clearOfRoad(u, d, 0.03)) continue;
       const dry = dryAt(u, d);
       if (grain(u, d, 0.34, 1) < 0.02 && dry < 0.2 && rnd() < 0.55) continue;
-      tuftAt(u, d, Math.max(0.1, d * 0.0115) * between(0.8, 1.3) * (1 + dry * 0.9), landY(u, d), rnd() < 0.3 ? 0.62 : 0.76, dry > 0.2 ? 0xdde07a : 0xbfe072, rnd() < 0.5 ? 5 : 3);
+      tuftAt(u, d, Math.max(0.08, d * 0.0085) * between(0.8, 1.2) * (1 + dry * 0.6), landY(u, d), 0.78, dry > 0.2 ? 0xc9d27e : 0xa7c872, 3);
+    }
+    // Specks of flowers all over the lawn, the walk's four colours, the same size on the screen near and far.
+    reseed(75 + seg);
+    for (let n = 0; n < 2200; n++) {
+      const u = rnd(), r = 0.33 + Math.pow(rnd(), 1.1) * 0.72, d = depthAt(r);
+      if (!clearOfRoad(u, d, 0.05)) continue;
+      speck(u, d, landY(u, d), Math.max(0.008, d * 0.0015) * between(0.8, 1.2), tones[Math.floor(rnd() * 4)]);
     }
     // Little groups of flowers everywhere; a whole field of them on the second stretch.
     reseed(79 + seg);
@@ -211,14 +232,30 @@ export async function build({ THREE, scene, W, H, light }) {
     // A few stones and low bushes, far apart, none near the picture's edge.
     reseed(89 + seg);
     const props = [
-      [[0.14, 0.545, 0.2], [0.42, 0.51, 0.14], [0.73, 0.575, 0.22]],
-      [[0.09, 0.5, 0.13], [0.88, 0.53, 0.18]],
-      [[0.26, 0.57, 0.2], [0.6, 0.5, 0.13], [0.84, 0.56, 0.21]],
+      // Never between rows 0.47 and 0.64: the land is cut in two there, and only grass may lie on that line.
+      [[0.14, 0.68, 0.16], [0.73, 0.72, 0.18]],
+      [[0.38, 0.7, 0.15], [0.88, 0.455, 0.1]],
+      [[0.26, 0.74, 0.18], [0.6, 0.455, 0.1]],
     ][seg];
     props.forEach(([u, r, s]) => { const d = depthAt(r); stone(u, d, s); for (let i = 0; i < 4; i++) tuftAt(u + between(0.003, 0.012), d + between(-0.2, 0.2), 0.15, 0); });
-    const bushes = [[[0.3, 0.378, 0.62, 'leafy'], [0.82, 0.385, 0.5, 'bright']], [[0.55, 0.38, 0.6, 'vivid']], [[0.12, 0.382, 0.55, 'bright'], [0.5, 0.376, 0.66, 'leafy'], [0.91, 0.386, 0.5, 'vivid']]][seg];
+    const bushes = [[[0.3, 0.392, 0.6, 'deep'], [0.56, 0.398, 0.5, 'lime'], [0.82, 0.39, 0.55, 'oak']], [[0.2, 0.395, 0.55, 'oak'], [0.55, 0.39, 0.62, 'deep']], [[0.12, 0.392, 0.55, 'lime'], [0.48, 0.396, 0.6, 'deep'], [0.9, 0.39, 0.5, 'oak']]][seg];
     bushes.forEach(([u, r, s, kind]) => bushy(u, depthAt(r), s, kind, landY(u, depthAt(r))));
-    for (let i = 0; i < 24; i++) { const u = between(0.03, 0.97), r = between(0.5, 0.74), d = depthAt(r); if (clearOfRoad(u, d, 0.2)) bloom(u, d, between(0.08, 0.15), between(0.028, 0.044), [0xfffdf4, 0xffc7dd, 0xffe36a][Math.floor(rnd() * 3)]); }
+    // The walk's trees behind the path: round ones of every green, a blossom, pines; none near the picture's edge.
+    const trees = [
+      [[0.14, 0.372, 1.35, 'oak'], [0.24, 0.36, 1.05, 'pine'], [0.4, 0.366, 1.2, 'deep'], [0.66, 0.376, 1.3, 'lime'], [0.76, 0.362, 1.0, 'blossom'], [0.86, 0.37, 1.1, 'pine']],
+      [[0.12, 0.366, 1.15, 'pine'], [0.3, 0.374, 1.3, 'lime'], [0.46, 0.36, 1.0, 'blossom'], [0.7, 0.37, 1.25, 'oak'], [0.84, 0.364, 1.1, 'pine']],
+      [[0.18, 0.37, 1.3, 'deep'], [0.34, 0.362, 1.05, 'pine'], [0.58, 0.374, 1.35, 'oak'], [0.72, 0.36, 0.95, 'gold'], [0.86, 0.368, 1.15, 'lime']],
+    ][seg];
+    reseed(85 + seg);
+    trees.forEach(([u, r, s, kind]) => { const d = depthAt(r), x = xAt(u, d), y = landY(u, d) - 0.02; if (kind === 'pine') pine(x, -d, s * 1.25, y); else roundTree(x, -d, s, kind, y); });
+    // A bit of old white fence along the path, as on the walk.
+    { const [u0, len] = [[0.5, 4.2], [0.36, 3.6], [0.44, 4]][seg], d = roadD(u0) + ROAD_HALF + 1.1, x0 = xAt(u0, d), y = landY(u0, d);
+      for (let i = 0; i < 7; i++) box(0.09, 0.56, 0.06, 0xf1ebdd, { x: x0 - len / 2 + i * len / 6, y: y + 0.28, z: -d, r: 0.02 });
+      [0.2, 0.4].forEach((h) => box(len + 0.16, 0.07, 0.05, 0xe9e1cf, { x: x0, y: y + h, z: -d + 0.05, r: 0.015 })); }
+    // Flat stones in the path.
+    reseed(87 + seg);
+    for (let i = 0; i < 9; i++) { const u = between(0.04, 0.96), d = roadD(u) + between(-0.6, 0.6); place(new THREE.CylinderGeometry(0.12, 0.14, 0.035, 12), 0xc3b8a2, { x: xAt(u, d), y: 0.018, z: -d, sx: 1.25, sz: 0.8, ry: rnd() * 3 }); }
+    for (let i = 0; i < 24; i++) { const u = between(0.03, 0.97), r = between(0.66, 0.78), d = depthAt(r); if (clearOfRoad(u, d, 0.2)) bloom(u, d, between(0.08, 0.15), between(0.028, 0.044), [0xfffdf4, 0xffc7dd, 0xffe36a][Math.floor(rnd() * 3)]); }
     // Small pebbles at the road's edge.
     reseed(91 + seg);
     for (let i = 0; i < 22; i++) { const u = between(0.02, 0.98), side = rnd() < 0.5 ? -1 : 1, d = roadD(u) + side * (ROAD_HALF + between(0.03, 0.26)); stone(u, d, between(0.03, 0.06), 0, 0xcfc7b4); }
@@ -229,12 +266,12 @@ export async function build({ THREE, scene, W, H, light }) {
     // A few stones and big flowers close to the camera, far apart along the bottom of the picture. The app blurs this layer a little and slides it fastest, so they read as near.
     reseed(97 + front);
     const near = front === 0
-      ? [[0.1, 0.9, 'daisy'], [0.3, 0.94, 'stone'], [0.53, 0.9, 'pink'], [0.77, 0.94, 'daisy']]
-      : [[0.18, 0.94, 'pink'], [0.42, 0.9, 'daisy'], [0.66, 0.95, 'stone'], [0.88, 0.91, 'pink']];
+      ? [[0.1, 0.9, 'daisy'], [0.3, 0.94, 'bush'], [0.53, 0.9, 'pink'], [0.77, 0.94, 'daisy']]
+      : [[0.18, 0.94, 'pink'], [0.42, 0.9, 'daisy'], [0.66, 0.95, 'bush'], [0.88, 0.91, 'pink']];
     near.forEach(([u, r, kind]) => {
       const d = depthAt(r);
-      for (let i = 0; i < 44; i++) tuftOnce(u + between(-0.026, 0.026), d + between(-0.16, 0.16), 0.115 * between(0.7, 1.15), 0, 0.8, 0xbfe072, 5);
-      if (kind === 'stone') stone(u, d, between(0.11, 0.15), 0, 0xc9c7bd);
+      for (let i = 0; i < 44; i++) tuftOnce(u + between(-0.026, 0.026), d + between(-0.16, 0.16), 0.1 * between(0.7, 1.15), 0, 0.8, 0xa7c872, 5);
+      if (kind === 'bush') bushy(u, d, 0.34, 'deep');
       else for (let i = 0; i < (kind === 'daisy' ? 5 : 4); i++) bloom(u + between(-0.016, 0.016), d + between(-0.08, 0.08), between(0.14, 0.26), kind === 'daisy' ? between(0.05, 0.07) : between(0.044, 0.066), kind === 'daisy' ? (rnd() < 0.8 ? 0xfffdf4 : 0xffe892) : (rnd() < 0.72 ? 0xf98fb8 : 0xffc2d8));
     });
   }
@@ -244,7 +281,7 @@ export async function build({ THREE, scene, W, H, light }) {
   cam.position.set(0, EYE, 0);
   cam.rotation.set(-pitch, 0, 0);
   const crop = (q.get('crop') || '').split(',').map(Number);
-  if (crop.length === 4) { const fw = +(q.get('fw') || 3080), fh = +(q.get('fh') || 1400); cam.aspect = fw / fh; cam.setViewOffset(fw, fh, crop[0], crop[1], crop[2], crop[3]); }
+  if (crop.length === 4) { const fw = +(q.get('fw') || 4048), fh = +(q.get('fh') || 1840); cam.aspect = fw / fh; cam.setViewOffset(fw, fh, crop[0], crop[1], crop[2], crop[3]); }
   else cam.aspect = W / H;
   cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
   // The road as the camera sees it, for the pet's feet: [column, row, how many picture heights one unit stands there].

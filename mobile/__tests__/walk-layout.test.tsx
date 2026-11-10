@@ -1,38 +1,43 @@
 import React from 'react';
-import { Image, StyleSheet } from 'react-native';
+import { Image } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { walkSceneHeight, WalkLandscape } from '../src/screens/main/WalkLandscape';
+import { CARD_HORIZON, cardLayout, ROADS, WILD } from '../src/screens/life/exploreArt';
+import { walkStartedAt, type PetSpace } from '../src/screens/main/petSpace';
 
 const noon = () => new Date(2026, 9, 28, 12, 0, 0);
 
-describe('the walk scene', () => {
+describe('the walk card of Trang chủ', () => {
   test.each([[568, 210], [640, 210], [844, 228], [932, 230], [1334, 230]])('on a screen %i tall it is %i tall', (screen, height) => {
     expect(walkSceneHeight(screen)).toBe(height);
   });
 
-  function scene() {
+  test('it shows Khám phá\'s own valley: the same pictures', () => {
     render(<WalkLandscape pet="fox" level={2} now={noon} />);
-    const root = screen.getByTestId('walk-scene-noon');
-    fireEvent(root, 'layout', { nativeEvent: { layout: { width: 296 } } });
-    return StyleSheet.flatten(root.props.style).height as number;
-  }
-
-  test('a taller scene shows more sky: the land keeps the 3:1 shape of its picture and stands on the bottom edge', () => {
-    const height = scene();
-    const land = screen.UNSAFE_getAllByType(Image).map((image) => StyleSheet.flatten(image.props.style)).filter((style) => style.height > 100);
-    expect(land.length).toBeGreaterThan(0);
-    for (const style of land) {
-      expect(style.width / style.height).toBeCloseTo(3, 1);
-      expect(style.top + style.height).toBe(height);
-      expect(style.top / height).toBeGreaterThan(0.3); // only empty sky above the picture
-    }
+    fireEvent(screen.getByTestId('walk-card'), 'layout', { nativeEvent: { layout: { width: 340 } } });
+    const sources = screen.UNSAFE_getAllByType(Image).map((image) => image.props.source);
+    expect(sources).toContain(WILD.lands[0].day);
+    expect(sources).toContain(WILD.mids[0].day);
+    expect(screen.getByTestId('walk-scene-noon')).toBeTruthy();
+    expect(screen.getByTestId('walk-pet')).toBeTruthy();
   });
 
-  test('the pet is whole and in the lower part of the scene', () => {
-    const height = scene();
-    const { bottom } = StyleSheet.flatten(screen.getByTestId('walk-pet').props.style);
-    const [top, foot] = [height - bottom - 76, height - bottom];
-    expect(top).toBeGreaterThan(height * 0.55);
-    expect(foot).toBeLessThan(height);
+  test.each([[296, 210], [340, 230], [430, 230]])('%i wide: the road low in the card, the pet whole on it, a strip of sky above the hills', (width, height) => {
+    const l = cardLayout(width, height);
+    const feet = l.top + ROADS[0][0][1] * l.tall;
+    expect(feet / height).toBeGreaterThan(0.7);
+    expect(feet / height).toBeLessThan(0.9);
+    expect(feet - l.pet).toBeGreaterThan(height * 0.25);
+    const horizon = l.top + CARD_HORIZON * l.tall;
+    expect(horizon / height).toBeGreaterThan(0.12);
+    expect(horizon / height).toBeLessThan(0.4);
+  });
+
+  test('the card and Khám phá take the start of the walk from the server, so the pet is at the same place on the road in both', () => {
+    const space = { status: 'walking', seconds_left: 3000, walk_minutes: 60, return_at: '2026-11-06T11:00:00Z', server_now: '2026-11-06T10:10:00Z', collection: [] } as PetSpace;
+    // 50 minutes left of 60: it set out 10 minutes ago, whenever this is asked and whatever the countdown says by then.
+    expect(walkStartedAt(space, 1_000_000_000)).toBe(1_000_000_000 - 10 * 60_000);
+    expect(walkStartedAt({ ...space, seconds_left: 2990 }, 1_000_000_000)).toBe(1_000_000_000 - 10 * 60_000);
+    expect(walkStartedAt({ ...space, status: 'returned' })).toBeNull();
   });
 });

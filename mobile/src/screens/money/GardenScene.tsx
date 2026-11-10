@@ -16,6 +16,7 @@ import { useWeather } from '../../world/weather';
 import { YardClouds } from '../garden/GardenWorld';
 import { BOX_TALL, CanArt, FOOT, GoalGround, GoalTree, groundOrigin, groundTop, PLANT_BLOOM, WateringCan } from './GardenArt';
 import { BLOOM, ICON, MEADOW, MEADOW_TALL, RIVER, SAILS, SIGN, SIGN_FACE, SIGN_TALL, VALE, VALE_FENCE, VALE_HUB, VALE_SAIL_REACH, VALE_TALL } from './gardenAssets';
+import { pctOrigin } from '../../ui/transformOrigin';
 
 /** Points at the top of the garden kept for the header and the tabs floating over its sky. */
 export const CHROME = 118;
@@ -224,7 +225,7 @@ const Slot = memo(function Slot({ goal, index, l, focus, picked, wind, rustle, n
     <Pressable onPress={() => onPick(goal.id)} style={[s.slot, { left: l.pad + index * l.slot, width: l.slot, height: l.scene - CHROME }]} accessibilityRole="button"
       accessibilityState={{ selected: picked }} accessibilityLabel={`${goal.name}: ${goal.stage_name}, ${goal.percent}%`} testID={`tree-${goal.id}`}>
       <Animated.View pointerEvents="none" style={[s.plantWrap, { left: center - l.box * FOOT.x, top: l.feet - CHROME - l.box * BOX_TALL * FOOT.y, width: l.box, height: l.box * BOX_TALL,
-        transformOrigin: `${FOOT.x * 100}% ${FOOT.y * 100}%`, transform: [{ translateY: focus.interpolate({ inputRange: [0, 1], outputRange: [BACK, 0] }) }, { scale: focus.interpolate({ inputRange: [0, 1], outputRange: [FAR, 1] }) }] }]}>
+        transformOrigin: pctOrigin(FOOT.x * 100, FOOT.y * 100), transform: [{ translateY: focus.interpolate({ inputRange: [0, 1], outputRange: [BACK, 0] }) }, { scale: focus.interpolate({ inputRange: [0, 1], outputRange: [FAR, 1] }) }] }]}>
         <GoalTree plant={goal.plant} stage={goal.stage} size={l.box} wind={wind} rustle={rustle} night={night} still={still} />
         {done && level === 'full' && !still ? <View style={{ position: 'absolute', left: l.box * FOOT.x, top: l.box * BOX_TALL * FOOT.y }}><Sparks world={l.world} color={PLANT_BLOOM.sunflower} /></View> : null}
       </Animated.View>

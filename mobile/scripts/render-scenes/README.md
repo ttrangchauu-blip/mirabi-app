@@ -15,7 +15,14 @@ node cut-learn.mjs raw <repo>/mobile/assets/world       # Học tập
 bash render-grove.sh && node cut-grove.mjs raw/grove <repo>/mobile/assets/world # Vườn tài chính; about an hour; prints sizes
 node cut-work.mjs raw/work <repo>/mobile/assets/world   # Nhiệm vụ công việc
 node cut-games.mjs raw/games <repo>/mobile/assets/world # the games' worlds
+bash render-crops.sh draft                              # Vườn nhà's plants, quick day pictures to look at first (raw/crops-draft)
+bash render-crops.sh && node cut-crops.mjs raw/crops <repo>/mobile/assets/world # the plants, five stages each; about 1 hour
 ```
+
+- Vườn nhà's plants (`scene-crops.js`) are the `art` ids of `backend/app/data/garden_plants.json`, each built at its five stages in a row
+  (seed, sprout, young, grown, ready), with the slant, sun and cell of the plants of `scene-beds.js`. `ONLY="carrot tulip"` renders some
+  of them. A new plant in the catalog needs a builder here, a render, and its line in `CROPS` (`src/screens/garden/gardenArt.ts`); until
+  then the app draws it as a seedling.
 
 It needs Chrome with WebGPU and a GPU. The first run compiles shaders for a few minutes. `render.mjs` prints where the desk
 window's glass and the laptop's screen fall in the picture: `PLATE` in `WorkDesk.tsx` must follow them if that camera changes.

@@ -18,6 +18,7 @@ import { useWeather } from '../../world/weather';
 import { BED, BED_FRAME_TOP, BED_SOIL, BED_TALL, CLOUDS, plantArt, PLANT_FOOT, plantScale, PLANT_TALL, YARD, YARD_FENCE, YARD_FRONT, YARD_GATE_X, YARD_HILLTOP, YARD_LAWN, YARD_LAWN_X, YARD_POND_END, YARD_POND_RIGHT, YARD_RIDGE, YARD_SWAY, YARD_TALL } from './gardenArt';
 import { CARE, CARE_KINDS, careOf } from './gardenUi';
 import { tierOf } from './tiers';
+import { pctOrigin } from '../../ui/transformOrigin';
 
 /** A planting, a care or a harvest just confirmed by the server, played once on its plot. A harvest carries what was
  * picked and what the backend paid for it, since the plot is already empty when it plays. */
@@ -337,7 +338,7 @@ function PlotSpot({ plot, place, busy, ready, label, onPress, wind, night, fx }:
           {plot.empty ? null : <Moist wet={careOf(plot, 'water').done} w={w} night={night} />}
           {ready ? <View style={[s.readyRing, { width: w * 0.72, height: w * 0.27, left: w * 0.14, bottom: w * (BED_SOIL - 0.135), borderRadius: w * 0.13 }]} testID={`garden-plot-${plot.plot}-ready`} /> : null}
           {art ? (
-            <Animated.View style={[s.plantWrap, { width: plantW, height: plantH, left: (w - plantW) / 2, bottom: w * BED_SOIL - plantH * (1 - PLANT_FOOT), transformOrigin: `50% ${PLANT_FOOT * 100}%`, transform: [
+            <Animated.View style={[s.plantWrap, { width: plantW, height: plantH, left: (w - plantW) / 2, bottom: w * BED_SOIL - plantH * (1 - PLANT_FOOT), transformOrigin: pctOrigin(50, PLANT_FOOT * 100), transform: [
               { scaleY: pop.interpolate({ inputRange: [0, 1], outputRange: [0.18, 1] }) },
               { scaleX: pop.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1] }) },
             ] }]}>

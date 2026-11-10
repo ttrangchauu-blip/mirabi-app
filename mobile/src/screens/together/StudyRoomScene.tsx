@@ -19,6 +19,7 @@ import { useWeather } from '../../world/weather';
 import { type Box, GROUP_BOARD, GROUP_FORE, GROUP_FRAME, GROUP_GLASS, GROUP_NEAR, GROUP_ROOM, GROUP_SEATS, GROUP_SWAY, GROUP_TABLE, GROUP_TOP, type SwayPart } from './groupPlates';
 import { makeStyles, useTheme } from '../../ui/theme';
 import { reactionEmoji } from './labels';
+import { pctOrigin } from '../../ui/transformOrigin';
 
 /** The picture's canvas (scene-grouproom.js): five chairs behind the table and three poufs in front. */
 const CW = 640, CH = 440;
@@ -54,7 +55,7 @@ function Swaying({ part, W }: { part: SwayPart; W: number }) {
   const swing = useSwing({ ms: part.ms, rest: [400, 3200], enabled: level === 'full' });
   const [x, y, w, h] = part.box;
   return <Animated.Image source={part.source} fadeDuration={0} resizeMode="stretch" accessibilityIgnoresInvertColors testID="room-sway"
-    style={[place(part.box, W), { transformOrigin: `${((part.origin[0] - x) / w) * 100}% ${((part.origin[1] - y) / h) * 100}%`,
+    style={[place(part.box, W), { transformOrigin: pctOrigin(((part.origin[0] - x) / w) * 100, ((part.origin[1] - y) / h) * 100),
       transform: [{ rotate: swing.interpolate({ inputRange: [-1, 1], outputRange: [`${-part.deg}deg`, `${part.deg}deg`] }) }] }]} />;
 }
 

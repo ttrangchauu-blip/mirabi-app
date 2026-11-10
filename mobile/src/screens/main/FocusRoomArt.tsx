@@ -7,6 +7,7 @@ import { useSwing, useWorldMotion } from '../../world/budget';
 import { GlassSky } from '../../world/GlassSky';
 import { FOCUS_EXTRAS, FOCUS_FLOORS, FOCUS_FORE, FOCUS_ITEMS, FOCUS_WALLS, type Box, type FocusPlate } from './focusPlates';
 import type { RoomDrawing } from '../room/RoomScene';
+import { pctOrigin } from '../../ui/transformOrigin';
 
 /**
  * The focus room as rendered 3D pictures (scripts/render-scenes, scene-focus.js), in layers: its wall and floor in the colours the
@@ -31,7 +32,7 @@ function Swaying({ source, box, origin, deg, ms }: { source: ImageSourcePropType
   const [x, y, w, h] = box;
   return (
     <Animated.Image source={source} fadeDuration={0} resizeMode="stretch" accessibilityIgnoresInvertColors testID="room-sway"
-      style={[place(box), { transformOrigin: `${((origin[0] - x) / w) * 100}% ${((origin[1] - y) / h) * 100}%`, transform: [
+      style={[place(box), { transformOrigin: pctOrigin(((origin[0] - x) / w) * 100, ((origin[1] - y) / h) * 100), transform: [
         { rotate: swing.interpolate({ inputRange: [-1, 1], outputRange: [`${-deg}deg`, `${deg}deg`] }) }] }]} />
   );
 }
@@ -53,7 +54,7 @@ function ClockHands({ x, y }: { x: number; y: number }) {
 function Placed({ p, plate, children }: { p: Placement; plate: FocusPlate; children: React.ReactNode }) {
   const [ax, ay] = plate.anchor;
   return (
-    <View pointerEvents="none" style={[s.layer, { left: pct(p.x - ax, CW), top: pct(p.y - ay, CH), transformOrigin: `${pct(ax, CW)} ${pct(ay, CH)}`,
+    <View pointerEvents="none" style={[s.layer, { left: pct(p.x - ax, CW), top: pct(p.y - ay, CH), transformOrigin: pctOrigin((ax / CW) * 100, (ay / CH) * 100),
       transform: [{ scaleX: p.flip ? -1 : 1 }, { rotate: `${p.rotate ?? 0}deg` }] }]}>{children}</View>
   );
 }

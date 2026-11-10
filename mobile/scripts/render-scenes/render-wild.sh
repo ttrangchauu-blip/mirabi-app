@@ -3,7 +3,8 @@
 cd "$(dirname "$0")"
 mkdir -p raw/wild
 export LIMIT=1500000
-FW=3080; FH=1400
+# 4048 wide: sharp on a phone 2400 pixels tall, and still under the 4096 a phone's GPU is sure to take.
+FW=4048; FH=1840
 free() { for port in ${PORT_A:-9444} ${PORT_B:-9445}; do pid=$(netstat -ano | grep LISTENING | grep ":$port " | awk '{print $5}' | sort -u | head -1); [ -n "$pid" ] && taskkill //PID "$pid" //F //T >/dev/null 2>&1; done; return 0; }
 pass() { # name width height samples query
   [ -f "raw/wild/$1.png" ] && return
@@ -15,15 +16,19 @@ pass() { # name width height samples query
   done
   echo "FAILED $1"
 }
-mask() { # name query: full size, one sample. The query must not name a light.
+mask() { # name query: full size in four columns, one sample, joined. The query must not name a light.
   [ -f "raw/wild/$1.mask.png" ] && return
-  for try in 1 2 3; do
-    out=$(LIMIT=240000 node render.mjs stage.html "raw/wild/$1.mask.png" $FW $FH 1 "&scene=scenes/scene-wild$2&light=mask" 2>&1 < /dev/null)
-    if echo "$out" | grep -q "time limit"; then rm -f "raw/wild/$1.mask.png"; fi
-    if [ -f "raw/wild/$1.mask.png" ]; then echo "done mask $1 $(date +%H:%M)"; return; fi
-    free; echo "retry mask $1 $(date +%H:%M)"
+  local col=$((FW / 4))
+  for i in 0 1 2 3; do
+    [ -f "raw/wild/$1.mask-$i.png" ] && continue
+    for try in 1 2 3; do
+      out=$(LIMIT=240000 node render.mjs stage.html "raw/wild/$1.mask-$i.png" $col $FH 1 "&scene=scenes/scene-wild$2&light=mask&fw=$FW&fh=$FH&crop=$((col * i)),0,$col,$FH" 2>&1 < /dev/null)
+      if echo "$out" | grep -q "time limit"; then rm -f "raw/wild/$1.mask-$i.png"; fi
+      [ -f "raw/wild/$1.mask-$i.png" ] && break
+      free; echo "retry mask $1-$i $(date +%H:%M)"
+    done
   done
-  echo "FAILED mask $1"
+  node join-tiles.mjs "raw/wild/$1.mask.png" 4 $col $FH raw/wild/$1.mask-0.png raw/wild/$1.mask-1.png raw/wild/$1.mask-2.png raw/wild/$1.mask-3.png > /dev/null && echo "done mask $1 $(date +%H:%M)" || echo "FAILED mask $1"
 }
 tiles() { # name samples query top height
   local col=$((FW / 4))
@@ -38,12 +43,13 @@ for s in 0 1 2; do mask "land$s" "&part=land&seg=$s"; done
 for f in 0 1; do mask "near$f" "&part=near&front=$f"; done
 for l in day night; do
   n=48; [ $l = night ] && n=32
-  pass "far-$l" 1540 700 $n "&part=far&light=$l"
-  for f in 0 1; do tiles "near$f-$l" $n "&part=near&front=$f&light=$l" 980 420; done
+  pass "far-$l" 2024 920 $n "&part=far&light=$l"
+  for f in 0 1; do tiles "near$f-$l" $n "&part=near&front=$f&light=$l" 1288 552; done
   for h in 0 1; do
-    tiles "mid$h-$l" $n "&part=mid&hill=$h&light=$l" 70 630
-    tiles "midstill$h-$l" 32 "&part=mid&hill=$h&still=1&light=$l" 70 630
+    tiles "mid$h-$l" $n "&part=mid&hill=$h&light=$l" 92 828
+    tiles "midstill$h-$l" 32 "&part=mid&hill=$h&still=1&light=$l" 92 828
   done
-  for s in 0 1 2; do tiles "land$s-$l" $n "&part=land&seg=$s&light=$l" 392 1008; done
+  for s in 0 1 2; do # The land starts higher than it did: the trees along the path reach up into the hills.
+    tiles "land$s-$l" $n "&part=land&seg=$s&light=$l" 221 1619; done
 done
 echo "finished $(date +%H:%M)"

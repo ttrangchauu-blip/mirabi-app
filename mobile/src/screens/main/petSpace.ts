@@ -31,6 +31,14 @@ export function normalizePetSpace(value: any): PetSpace | null {
     seconds_left: Number.isFinite(secondsLeft) && secondsLeft > 0 ? secondsLeft : fromReturnAt } as PetSpace;
 }
 
+/** When the walk began, on this phone's clock, from the server's own times: the same wherever and whenever it is asked during the walk,
+ * so Khám phá and the walk card of Trang chủ show the pet at the same place on the road. */
+export function walkStartedAt(space: PetSpace | null, nowMs = Date.now()): number | null {
+  if (space?.status !== 'walking') return null;
+  const left = space.return_at && space.server_now ? Date.parse(space.return_at) - Date.parse(space.server_now) : space.seconds_left * 1000;
+  return nowMs - Math.max(0, space.walk_minutes * 60_000 - left);
+}
+
 export function formatRemaining(seconds: number) {
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);

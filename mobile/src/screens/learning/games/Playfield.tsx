@@ -14,6 +14,7 @@ import { bulletAt, BURST_MS, burstLook, combinePoses, idleTiltAt, JOY, joyAt, LA
   shotPoseAt, sparksAt, startleAt, STRIDE_PX, strikeProgress, targetLook, cheerProgress, delayBreak, leapProgress, TRAIL, trailAt, WIGGLE_MS, LITE_CHECK_FRAMES, nextLite } from './shooterFx';
 import { AnswerSlots, SLOT_PITCH } from './LetterInput';
 import { FIELD, FallingWord, laneLefts, WordField, WordSpec } from './wordField';
+import { origin } from '../../../ui/transformOrigin';
 
 export type Flash = { turnId: string; kind: 'hit' | 'miss' } | null;
 
@@ -707,7 +708,7 @@ const ShooterLayer = memo(function ShooterLayer({ width, height, words, petId, p
         const glowW = Math.min(rect.width, 170);
         return (
           <Animated.View key={shot.id} testID={`shot-${shot.id}`} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-            style={[styles.held, { left: rect.left, top: rect.top, width: rect.width, opacity: s.look.shown, transformOrigin: `50% ${HIT_Y}px`,
+            style={[styles.held, { left: rect.left, top: rect.top, width: rect.width, opacity: s.look.shown, transformOrigin: origin('50%', HIT_Y),
               transform: [{ translateX: s.look.shake }, { scale: s.look.scale }] }]}>
             <Animated.View style={[styles.halo, { left: (rect.width - glowW - 24) / 2, width: glowW + 24, top: HIT_Y - 30, opacity: s.look.glow }]} />
             <TargetBody turn={shot.turn} big={shot.aimed} />

@@ -7,10 +7,10 @@ const [raw, out, ...which] = process.argv.slice(2);
 const lights = which.length ? which : ['day', 'night'];
 const dir = path.join(out, 'wild');
 fs.mkdirSync(dir, { recursive: true });
-const FW = 3080, FH = 1400, COL = FW / 4;
-const MID = { top: 70, height: 630 }, LAND = { top: 392, height: 1008 }, NEAR = { top: 980, height: 420 };
+const FW = 4048, FH = 1840, COL = FW / 4;
+const MID = { top: 92, height: 828 }, LAND = { top: 221, height: 1619 }, NEAR = { top: 1288, height: 552 };
 // The road's band and the meadow in front of it are one render, cut in two along a soft wavy line: the meadow in front slides faster. Nothing but grass lies on that line.
-const BAND_END = 830, FRONT_TOP = 700; // The band goes on below the lowest row where the meadow is still see-through.
+const BAND_END = 1091, FRONT_TOP = 920; // The band goes on below the lowest row where the meadow is still see-through.
 const edgeRow = (u) => 0.53 + 0.012 * Math.sin(Math.PI * 2 * 3 * u) + 0.006 * Math.sin(Math.PI * 2 * 7 * u + 1);
 const FEATHER = 0.024;
 const file = (n) => path.join(raw, `${n}.png`);
@@ -27,7 +27,7 @@ const joined = async (name, height) => {
   const j = await sharp({ create: { width: FW, height, channels: 3, background: '#000' } }).composite(tiles).removeAlpha().png().toBuffer();
   return sharp(j).median(3).removeAlpha().png().toBuffer();
 };
-const EDGE = 170;
+const EDGE = 224;
 const firsts = {};
 const meetFirst = async (key, png) => {
   const { data, info } = await sharp(png).raw().toBuffer({ resolveWithObject: true });
@@ -42,14 +42,8 @@ const meetFirst = async (key, png) => {
 };
 // The stones on the line between the road's band and the meadow in front, as they stand in scene-wild's render: a stone cut there would come apart when the two slide.
 // Each goes whole to one of them. One that ends inside the band stays in the band; one that goes on below it moves to the meadow, and the band gets grass in its place from another stretch.
-const STONES = [
-  { seg: 0, x: 430, y: 734, rx: 76, ry: 46, to: 'band' },
-  { seg: 0, x: 1292, y: 700, rx: 54, ry: 36, to: 'band' },
-  { seg: 0, x: 2248, y: 771, rx: 88, ry: 56, to: 'front', grass: 2 },
-  { seg: 1, x: 2694, y: 723, rx: 86, ry: 48, to: 'band' },
-  { seg: 2, x: 800, y: 773, rx: 86, ry: 58, to: 'front', grass: 0 },
-  { seg: 2, x: 2588, y: 756, rx: 80, ry: 54, to: 'front', grass: 0 },
-];
+// Since the valley took the walk's look (2026-11-06) scene-wild keeps every stone off that line, so there are none to move.
+const STONES = [];
 const stoneCover = (stone) => {
   const cover = Buffer.alloc(FW * LAND.height), edge = 12;
   for (let y = stone.y - stone.ry - edge; y <= stone.y + stone.ry + edge; y++) for (let x = stone.x - stone.rx - edge; x <= stone.x + stone.rx + edge; x++) {
@@ -63,10 +57,10 @@ const share = (x, y, w, h) => ({ x: +(x / FW).toFixed(4), y: +(y / FH).toFixed(4
 
 for (const light of lights) {
   // Far: soft and small on the screen, half the pixels.
-  const farRows = 238;
-  const farColor = await sharp(file(`far-${light}`)).removeAlpha().median(3).extract({ left: 0, top: 0, width: 1540, height: farRows }).png().toBuffer();
-  const farMaskWhole = await sharp(file('far.mask')).removeAlpha().extractChannel(0).resize(1540, 700, { kernel: 'lanczos3' }).png().toBuffer();
-  const farMask = await sharp(farMaskWhole).extract({ left: 0, top: 0, width: 1540, height: farRows }).blur(0.6).linear(2.4, -1.4 * 255).extractChannel(0).png().toBuffer();
+  const farRows = 313, HW = FW / 2, HH = FH / 2;
+  const farColor = await sharp(file(`far-${light}`)).removeAlpha().median(3).extract({ left: 0, top: 0, width: HW, height: farRows }).png().toBuffer();
+  const farMaskWhole = await sharp(file('far.mask')).removeAlpha().extractChannel(0).resize(HW, HH, { kernel: 'lanczos3' }).png().toBuffer();
+  const farMask = await sharp(farMaskWhole).extract({ left: 0, top: 0, width: HW, height: farRows }).blur(0.6).linear(2.4, -1.4 * 255).extractChannel(0).png().toBuffer();
   await webp(sharp(farColor).joinChannel(farMask), `far-${light}`, 78);
   boxes.far = share(0, 0, FW, farRows * 2);
 
@@ -126,20 +120,18 @@ for (const light of lights) {
   }
 
   for (const f of [0, 1]) {
-    // Near: blurred a little, as what is close to a camera focused on the pet. Two steps: in one pipeline sharp resizes before it joins the channel.
+    // Near: only a touch softer than the rest, at full size (it was blurred and made smaller, and looked smudged on a phone).
     const sharpMask = await maskOf(`near${f}`, NEAR.top, NEAR.height);
     const raw = await sharp(await joined(`near${f}-${light}`, NEAR.height)).raw().toBuffer(), cover = await grey(sharp(sharpMask).blur(1.6).threshold(238));
     const mean = [0, 0, 0]; let count = 0;
     for (let i = 0; i < cover.length; i++) if (cover[i] > 200 && raw[i * 3 + 1] > raw[i * 3] && raw[i * 3 + 1] > raw[i * 3 + 2]) { count++; for (let c = 0; c < 3; c++) mean[c] += raw[i * 3 + c]; }
     for (let i = 0; i < cover.length; i++) { const k = cover[i] / 255; for (let c = 0; c < 3; c++) raw[i * 3 + c] = raw[i * 3 + c] * k + (mean[c] / Math.max(1, count)) * (1 - k); }
-    const color = await meetFirst(`near-${light}`, await sharp(await sharp(raw, { raw: { width: FW, height: NEAR.height, channels: 3 } }).png().toBuffer()).blur(1.5).png().toBuffer());
+    const color = await meetFirst(`near-${light}`, await sharp(await sharp(raw, { raw: { width: FW, height: NEAR.height, channels: 3 } }).png().toBuffer()).blur(0.7).png().toBuffer());
     const soft = await grey(sharp(sharpMask).blur(1.5).linear(1.5, -0.12 * 255));
-    const FOOT = 70;
+    const FOOT = 92;
     for (let x = 0; x < FW; x++) { let run = 0; for (let y = NEAR.height - 1; y >= 0; y--) { const at = y * FW + x; const green = raw[at * 3 + 1] > raw[at * 3] + 10 && raw[at * 3 + 1] > raw[at * 3 + 2] + 10; run = soft[at] <= 10 ? 0 : green ? run + 1 : FOOT; const t = Math.min(1, run / FOOT); soft[at] *= t * t * (3 - 2 * t); } }
     const alpha = await meetFirst(`near-${light}-mask`, await sharp(await sharp(soft, { raw: { width: FW, height: NEAR.height, channels: 1 } }).blur(1).extractChannel(0).png().toBuffer()).extractChannel(0).png().toBuffer());
-    const whole = await sharp(color).joinChannel(alpha).png().toBuffer();
-    const small = await sharp(whole).resize(Math.round(FW * 0.6), Math.round(NEAR.height * 0.6), { kernel: 'lanczos3' }).png().toBuffer();
-    await webp(sharp(small), `near${f}-${light}`, 80);
+    await webp(sharp(await sharp(color).joinChannel(alpha).png().toBuffer()), `near${f}-${light}`, 80);
     boxes.near = share(0, NEAR.top, FW, NEAR.height);
   }
 }

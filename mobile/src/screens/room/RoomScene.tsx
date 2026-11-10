@@ -364,7 +364,7 @@ function Bounce({ x, y, onDone, children }: { x: number; y: number; onDone: () =
     anim.start(({ finished }) => { if (finished) done.current(); });
     return () => anim.stop();
   }, [animate, run]);
-  return <Animated.View pointerEvents="none" testID="room-poke" style={[StyleSheet.absoluteFill, { transformOrigin: `${x}px ${y}px`, transform: [
+  return <Animated.View pointerEvents="none" testID="room-poke" style={[StyleSheet.absoluteFill, { transformOrigin: [x, y, 0], transform: [
     { scaleY: run.interpolate({ inputRange: [0, 0.18, 0.5, 0.8, 1], outputRange: [1, 1.012, 1.07, 1.015, 1] }) },
     { scaleX: run.interpolate({ inputRange: [0, 0.18, 0.5, 0.8, 1], outputRange: [1, 1.045, 1.012, 1.02, 1] }) },
   ] }]}>{children}</Animated.View>;

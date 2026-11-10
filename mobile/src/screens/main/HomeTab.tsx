@@ -1,6 +1,6 @@
 ﻿import React, { useState } from 'react';
 import { ActivityIndicator, Animated, AppState, Easing, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import type { User } from '../../auth/AuthContext';
@@ -18,7 +18,7 @@ import { useToast } from '../../ui/Toast';
 import { mixColor } from '../../components/daylight';
 import type { Element } from '../../elements';
 import { WalkLandscape } from './WalkLandscape';
-import { formatRemaining, normalizePetSpace, type PetSpace } from './petSpace';
+import { formatRemaining, normalizePetSpace, type PetSpace, walkStartedAt } from './petSpace';
 import { Dashboard, Quest, request, resolveQuestId, ScheduledTask, showError, taskRepeatDetail } from './shared';
 import { combineLocal, todayOf } from './taskDateTime';
 
@@ -82,6 +82,8 @@ export function HomeTab({ user, dashboard, dashboardFailed = false, onRetryDashb
   const serverTimeOffset = useRef(0);
   // Only the latest load may update the frame: an older answer arriving late (e.g. sent before the gift was confirmed) is stale.
   const petSpaceLoad = useRef(0);
+  // When the walk began, from the server's times: the card shows the pet where Khám phá does.
+  const walkedFrom = useMemo(() => walkStartedAt(petSpace), [petSpace?.status, petSpace?.return_at, petSpace?.server_now]); // eslint-disable-line react-hooks/exhaustive-deps
   /** `quiet`: reads nobody asked for (the poll, coming back to the app) never interrupt with an alert; the frame offers its retry. */
   const loadPetSpace = useCallback(async (quiet = false) => {
     const load = ++petSpaceLoad.current;
@@ -204,7 +206,7 @@ export function HomeTab({ user, dashboard, dashboardFailed = false, onRetryDashb
           <PetEvolutionProgress pet={pet.id} currentPetLevel={hatch!.level!} totalExp={user.xp} hatching={hatch!.phase === 'hatching'} onHatched={hatch!.onPlayed} />
           {petSpace.status === 'waiting_hatch' ? <HatchNote text="Pet sẽ đi khám phá sau khi nở xong" /> : null}
         </> :
-        petSpace.status === 'walking' ? <WalkScene pet={pet.id} level={user.level}
+        petSpace.status === 'walking' ? <WalkScene pet={pet.id} level={user.level} walkedFrom={walkedFrom}
           seconds={petSpace.seconds_left} returnAt={petSpace.return_at} hatchNext={!!hatch?.waitingReturn} /> :
           petSpace.status === 'returned'
             ? <WalkReturnedScene pet={pet.id} name={petName} level={user.level} onOpenGifts={onOpenPetGifts ?? (async () => onPetReturned?.())} />
@@ -301,7 +303,7 @@ function HatchNote({ text }: { text: string }) {
 const WALK_ONE_LINE_WIDTH = 390;
 
 /** `hatchNext`: the egg got its EXP during the walk; it keeps its shape and hatches once the pet is back. */
-function WalkScene({ pet, level, seconds, returnAt, hatchNext }: { pet: string; level: number; seconds: number; returnAt?: string | null; hatchNext: boolean }) {
+function WalkScene({ pet, level, walkedFrom, seconds, returnAt, hatchNext }: { pet: string; level: number; walkedFrom: number | null; seconds: number; returnAt?: string | null; hatchNext: boolean }) {
   const { t } = useTheme();
   const styles = useStyles();
   const opacity = useWalkEntrance();
@@ -311,7 +313,7 @@ function WalkScene({ pet, level, seconds, returnAt, hatchNext }: { pet: string; 
   const remaining = formatRemaining(seconds);
   const arrival = returnAt ? new Date(returnAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '';
   return <Animated.View style={[styles.walkContent, { opacity, transform: [{ translateY: opacity.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }]}>
-    <WalkLandscape pet={pet} level={level} />
+    <WalkLandscape pet={pet} level={level} walkedFrom={walkedFrom} />
     {/* Two lines at most. Very large text may take more: a sentence cut short helps nobody. */}
     <Text style={styles.walkHeadline} numberOfLines={fontScale > 1.3 ? undefined : 2}>Bé đang khám phá thế giới và tìm kiếm những món quà bất ngờ!</Text>
     <View style={styles.walkTime} accessible accessibilityLabel={`Còn lại ${remaining}${arrival ? `, dự kiến về lúc ${arrival}` : ''}`}>

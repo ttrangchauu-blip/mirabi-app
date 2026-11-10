@@ -5,6 +5,7 @@ import { useSwing, useWorldMotion } from '../../world/budget';
 import { BEAT } from '../../world/diorama';
 import { EASE } from '../../world/motion';
 import { GROUND_ART, GROUND_NIGHT, PLANT_ART, PLANT_NIGHT } from './gardenAssets';
+import { pctOrigin } from '../../ui/transformOrigin';
 
 /**
  * The plants of Vườn tài chính, one per savings goal, from seed (stage 0) to full bloom (stage 5): the stage is the
@@ -19,8 +20,8 @@ export const PLANT_BLOOM: Record<Plant, string> = { sakura: '#F9BBD0', oak: '#F2
 export const BOX_TALL = 600 / 672;
 const GROUND_FROM = 280 / 600;
 export const FOOT = { x: 1.7 / 4.2, y: 0.84 };
-const ORIGIN = `${FOOT.x * 100}% ${FOOT.y * 100}%`;
-const GROUND_ORIGIN = `${FOOT.x * 100}% ${((FOOT.y - GROUND_FROM) / (1 - GROUND_FROM)) * 100}%`;
+const ORIGIN = pctOrigin(FOOT.x * 100, FOOT.y * 100);
+const GROUND_ORIGIN = pctOrigin(FOOT.x * 100, ((FOOT.y - GROUND_FROM) / (1 - GROUND_FROM)) * 100);
 
 const clampStage = (s: number) => Math.max(0, Math.min(5, Math.round(s)));
 
