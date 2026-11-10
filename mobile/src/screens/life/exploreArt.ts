@@ -61,7 +61,7 @@ const RIDGE = 0.05;
 const SKY_SHARE = 0.26;
 const LAND_SHARE = 0.82;
 /** The tab bar, the gap and the card as they usually stand: the road stays above them, also on the smallest phone. */
-const BELOW_ROAD = 84 + 10 + 190 + 16;
+export const BELOW_ROAD = 84 + 10 + 190 + 16;
 
 const allRows = ROADS.flat();
 const HOME_SHARE = ROADS[0][0][2];

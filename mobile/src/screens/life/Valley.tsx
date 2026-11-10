@@ -231,7 +231,7 @@ export const Valley = memo(function Valley({ width, height, pet, level, status, 
 const PERIOD: Record<string, string> = { morning: 'buổi sáng', noon: 'buổi trưa', afternoon: 'buổi chiều', night: 'buổi tối' };
 
 /** What the pet carried home: a wrapped bundle that lands beside it with a bounce and sparkles once. */
-function GiftBundle({ x, y }: { x: number; y: number }) {
+export function GiftBundle({ x, y }: { x: number; y: number }) {
   const { animate } = useWorldMotion();
   const pop = useRef(new Animated.Value(animate ? 0 : 1)).current;
   useEffect(() => {

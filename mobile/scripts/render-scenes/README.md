@@ -11,6 +11,7 @@ node cut.mjs raw <repo>/mobile/assets/world       # cuts the sheets, applies the
 node cut-street.mjs raw <repo>/mobile/assets/world # the friends' street; prints the numbers for `src/screens/life/streetArt.ts`
 node cut-town.mjs raw/townstreet <repo>/mobile/assets/world # Thị trấn Mirabi; prints the boxes for `src/screens/town/townArt.ts`
 bash render-wild.sh && node cut-wild.mjs raw/wild <out> # Khám phá; about an hour; prints the boxes and the road for `src/screens/life/exploreArt.ts`
+node gen-walk-ground.mjs <repo>/mobile   # the meadow under the walk's land when Khám phá shows it on the whole screen (assets/world/walk/ground-*.webp), from near-*.webp
 node cut-learn.mjs raw <repo>/mobile/assets/world       # Học tập
 bash render-grove.sh && node cut-grove.mjs raw/grove <repo>/mobile/assets/world # Vườn tài chính; about an hour; prints sizes
 node cut-work.mjs raw/work <repo>/mobile/assets/world   # Nhiệm vụ công việc

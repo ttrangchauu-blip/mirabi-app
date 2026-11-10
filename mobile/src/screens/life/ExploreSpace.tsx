@@ -20,11 +20,12 @@ import { Fireflies, Fog, LivingPet, type LivingPetHandle, Rain, Snow, Sway, Weat
 import { EASE, restartFromZero } from '../../world/motion';
 import { castBy, Glow, SkyBodies, Stars } from '../../world/sky';
 import { useWeather } from '../../world/weather';
-import { formatRemaining, normalizePetSpace, type PetSpace, walkStartedAt } from '../main/petSpace';
+import { formatRemaining, normalizePetSpace, type PetSpace } from '../main/petSpace';
 import { request } from '../main/shared';
 import { YardClouds } from '../garden/GardenWorld';
 import { PhotoControls } from './PhotoControls';
-import { Valley } from './Valley';
+import { WalkLandscape } from '../main/WalkLandscape';
+import { BELOW_ROAD } from './exploreArt';
 import { SWITCHER_HEIGHT, SWITCHER_TOP } from './spaces';
 
 type Props = {
@@ -57,8 +58,6 @@ export function ExploreSpace({ user, top, bottom, version, onOpenGifts, onOpenIn
   const [size, setSize] = useState(FALLBACK);
   const [photo, setPhoto] = useState(false);
   const scene = useRef<View>(null);
-  // When the walk began on this phone's clock, from the server's own times: the same whenever this screen is opened during the walk.
-  const walkedFrom = useMemo(() => walkStartedAt(space), [space?.status, space?.return_at]); // eslint-disable-line react-hooks/exhaustive-deps
   // Only the latest answer counts: one that started before the gift was confirmed is out of date.
   const loads = useRef(0);
   const onPetSpaceRef = useRef(onPetSpace);
@@ -100,11 +99,14 @@ export function ExploreSpace({ user, top, bottom, version, onOpenGifts, onOpenIn
     setSize((b) => (b.width === width && b.height === height ? b : { width, height }));
   };
   const screenHeight = Math.max(windowHeight, size.height);
+  // Laid out for the window, the pet's feet above the card at the bottom; drawn down to the bottom of this place, however tall.
+  const full = useMemo(() => ({ height: windowHeight, above: BELOW_ROAD, cover: screenHeight }), [windowHeight, screenHeight]);
   const hidden = photo ? s.hidden : null;
   return (
     <View style={s.fill} onLayout={onLayout} testID="explore-space">
       <View ref={scene} collapsable={false} style={[s.scene, { height: screenHeight }]} testID="explore-scene">
-        <Valley width={size.width} height={windowHeight} pet={pet.id} level={user.level} status={space?.status ?? null} walkedFrom={walkedFrom} />
+        {/* The same scene as the walk card of Trang chủ, on the whole screen: the pet's feet stay above the card at the bottom. */}
+        <WalkLandscape pet={pet.id} level={user.level} walking={space?.status === 'walking'} gift={space?.status === 'returned'} full={full} />
       </View>
       <View style={[s.topRow, { top: top + 8 }, hidden]} pointerEvents="box-none">
         <Weather />

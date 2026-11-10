@@ -54,7 +54,7 @@ describe('photo mode', () => {
     open({ onPhotoMode });
     await screen.findByText('Mây đang khám phá');
     const sceneBefore = screen.getByTestId('explore-scene');
-    const petBefore = screen.getByTestId('explore-pet');
+    const petBefore = screen.getByTestId('walk-pet');
     const readsBefore = server.calls.length;
 
     fireEvent.press(screen.getByLabelText('Ẩn giao diện'));
@@ -65,12 +65,12 @@ describe('photo mode', () => {
     expect(screen.getByLabelText('Thoát chế độ chụp ảnh')).toBeTruthy();
     expect(screen.getByLabelText('Chụp ảnh và lưu vào thư viện')).toBeTruthy();
     expect(screen.getByTestId('explore-scene')).toBe(sceneBefore);
-    expect(screen.getByTestId('explore-pet')).toBe(petBefore);
+    expect(screen.getByTestId('walk-pet')).toBe(petBefore);
 
     fireEvent.press(screen.getByLabelText('Thoát chế độ chụp ảnh'));
     expect(onPhotoMode).toHaveBeenLastCalledWith(false);
     expect(await screen.findByText('Mây đang khám phá')).toBeTruthy();
-    expect(screen.getByTestId('explore-pet')).toBe(petBefore);
+    expect(screen.getByTestId('walk-pet')).toBe(petBefore);
     expect(server.calls.length).toBe(readsBefore);
     expect(server.calls.filter((c) => c.method !== 'GET')).toHaveLength(0);
   });
@@ -272,7 +272,7 @@ describe('the endless walk', () => {
     const statesFor = async (ms: number) => {
       const seen = new Set<string>();
       const end = Date.now() + ms;
-      while (Date.now() < end) { await act(async () => { await new Promise((r) => setTimeout(r, 150)); }); seen.add(screen.getByTestId(/^living-pet-/).props.testID); }
+      while (Date.now() < end) { await act(async () => { await new Promise((r) => setTimeout(r, 150)); }); seen.add(screen.getByTestId(/^walk-pet-(walk|idle)$/).props.testID); }
       return seen;
     };
     it('walks all the time: never idle, whatever the time goes by, and only ever reads the walk', async () => {
@@ -280,7 +280,7 @@ describe('the endless walk', () => {
       open();
       await screen.findByText('Mây đang khám phá');
       const states = await statesFor(2500);
-      expect([...states]).toEqual(['living-pet-walk']);
+      expect([...states]).toEqual(['walk-pet-walk']);
       expect(server.calls.filter((c) => c.method !== 'GET')).toHaveLength(0);
     });
     it('keeps walking in photo mode, and after it', async () => {
@@ -288,17 +288,17 @@ describe('the endless walk', () => {
       open();
       await screen.findByText('Mây đang khám phá');
       fireEvent.press(screen.getByLabelText('Ẩn giao diện'));
-      expect(screen.getByTestId('living-pet-walk')).toBeTruthy();
+      expect(screen.getByTestId('walk-pet-walk')).toBeTruthy();
       await act(async () => { await new Promise((r) => setTimeout(r, 300)); });
       fireEvent.press(screen.getByLabelText('Thoát chế độ chụp ảnh'));
-      expect(screen.getByTestId('living-pet-walk')).toBeTruthy();
+      expect(screen.getByTestId('walk-pet-walk')).toBeTruthy();
     });
   });
   it('stands idle when it is not out', async () => {
     mockServer({ 'GET /api/pet/space': { status: 200, body: space('rested') } });
     open();
     await screen.findByText(/Hôm nay Mây đã đi khám phá/);
-    expect(screen.getByTestId('living-pet-idle')).toBeTruthy();
-    expect(screen.queryByTestId('living-pet-walk')).toBeNull();
+    expect(screen.getByTestId('walk-pet-idle')).toBeTruthy();
+    expect(screen.queryByTestId('walk-pet-walk')).toBeNull();
   });
 });

@@ -1,9 +1,8 @@
 import React from 'react';
-import { AccessibilityInfo, AppState, Dimensions, StyleSheet } from 'react-native';
+import { AccessibilityInfo, AppState, StyleSheet } from 'react-native';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react-native';
 import { hoursOf, lightAt, moonAt, sunAt, useDaylight } from '../src/components/daylight';
-import { walkSceneHeight, WalkLandscape } from '../src/screens/main/WalkLandscape';
-import { CARD_HORIZON, cardLayout } from '../src/screens/life/exploreArt';
+import { WalkLandscape } from '../src/screens/main/WalkLandscape';
 
 // Counts how often the pet is mounted: the light changing must not restart its walk.
 const mockPetMounts = jest.fn();
@@ -169,19 +168,17 @@ describe('WalkLandscape daylight', () => {
     fireEvent(screen.getByLabelText(/Pet đang đi dạo/), 'layout', { nativeEvent: { layout: { width: 340 } } });
     await act(async () => {});
   }
-  /** The sun's centre in the scene (the card draws it 46 wide). */
+  /** The sun's centre in the scene. */
   const sunCentre = () => {
     const [{ translateX }, { translateY }] = StyleSheet.flatten(screen.getByTestId('walk-sun').props.style).transform;
-    return { x: translateX + 23, y: translateY + 23 };
+    return { x: translateX + 36, y: translateY + 36 };
   };
-  /** Where the far hills of Khám phá's valley meet the sky in the card. */
-  const horizon = () => { const l = cardLayout(340, walkSceneHeight(Dimensions.get('window').height)); return l.top + CARD_HORIZON * l.tall; };
 
   test('at noon the sun is high in the middle; no moon or stars', async () => {
     clock = at(12, 0);
     await renderScene();
     expect(sunCentre().x).toBeCloseTo(170, 0);
-    expect(sunCentre().y).toBeCloseTo(16, 0);
+    expect(sunCentre().y).toBeCloseTo(22, 0);
     expect(screen.queryByTestId('walk-moon')).toBeNull();
     expect(screen.queryByTestId('walk-stars')).toBeNull();
   });
@@ -190,7 +187,7 @@ describe('WalkLandscape daylight', () => {
     clock = at(5, 0);
     await renderScene();
     expect(sunCentre().x).toBeLessThan(40);
-    expect(sunCentre().y).toBeCloseTo(horizon(), 0); // where the far hills meet the sky
+    expect(sunCentre().y).toBeCloseTo(163, 0); // on the land's horizon line
     expect(screen.getByTestId('walk-stars')).toBeTruthy(); // the last stars, fading
   });
 
