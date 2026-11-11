@@ -1,0 +1,43 @@
+<!doctype html>
+<html><body><pre id="out">pending</pre>
+<script>
+// Rows of the land's picture (1000 x 1500): `FENCE_BAND` in gardenArt.ts is these over 1500.
+const ROWS = [218, 309];
+const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
+const base = new URLSearchParams(location.search).get('dir');
+(async () => {
+  const [day, night] = await Promise.all([load(base + '/land-day.webp'), load(base + '/land-night.webp')]);
+  const W = day.naturalWidth, H = day.naturalHeight;
+  const [y0, y1] = ROWS, h = y1 - y0;
+  const grab = (img) => { const c = document.createElement('canvas'); c.width = W; c.height = h; const g = c.getContext('2d'); g.drawImage(img, 0, y0, W, h, 0, 0, W, h); return [c, g, g.getImageData(0, 0, W, h)]; };
+  const [cd, gd, dd] = grab(day), [cn, gn, dn] = grab(night);
+  const clamp = (v) => Math.max(0, Math.min(1, v));
+  const alpha = new Float32Array(W * h);
+  const stats = {};
+  for (let i = 0; i < W * h; i++) {
+    const R = dd.data[i * 4], G = dd.data[i * 4 + 1], B = dd.data[i * 4 + 2], A = dd.data[i * 4 + 3];
+    const low = Math.min(R, G, B), green = G - Math.max(R, B);
+    // Lit pickets are near white; shaded ones a grey-green with much more blue than the grass in the same shade.
+    const lit = clamp((low - 185) / 25) * clamp((40 - green) / 20);
+    const shade = clamp((low - 105) / 30) * clamp((44 - (G - B)) / 16);
+    alpha[i] = (A / 255) * Math.max(lit, shade);
+  }
+  // Grow by one pixel at the soft edge so a picket's outline is kept whole, never a green fringe left over the pet.
+  const out = new Float32Array(alpha);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const i = y * W + x; if (alpha[i] > 0.6) continue;
+    let m = 0; for (const d of [-1, 1, -W, W]) m = Math.max(m, alpha[i + d]);
+    out[i] = Math.max(alpha[i], m * 0.5);
+  }
+  for (const [c, g, d] of [[cd, gd, dd], [cn, gn, dn]]) {
+    for (let i = 0; i < W * h; i++) d.data[i * 4 + 3] = Math.round(d.data[i * 4 + 3] * out[i]);
+    g.putImageData(d, 0, 0);
+  }
+  // A preview: the cut over magenta, twice the size.
+  const pv = document.createElement('canvas'); pv.width = W; pv.height = h * 2;
+  const pg = pv.getContext('2d'); pg.fillStyle = '#ff00ff'; pg.fillRect(0, 0, W, h * 2); pg.drawImage(cd, 0, 0); pg.drawImage(cn, 0, h);
+  let covered = 0; for (let i = 0; i < W * h; i++) covered += out[i] > 0.5 ? 1 : 0;
+  document.getElementById('out').textContent = JSON.stringify({ W, H, y0, y1, covered,
+    day: cd.toDataURL('image/webp', 0.86), night: cn.toDataURL('image/webp', 0.86), preview: pv.toDataURL('image/png') });
+})().catch((e) => { document.getElementById('out').textContent = 'ERR ' + e; });
+</script></body></html>

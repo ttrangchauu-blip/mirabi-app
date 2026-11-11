@@ -13,7 +13,7 @@ import { Fireflies, Fog, LivingPet, type LivingPetHandle, Rain, Snow, Sway } fro
 import { EASE } from '../../world/motion';
 import { castBy, SkyBodies, Stars } from '../../world/sky';
 import { useWeather } from '../../world/weather';
-import { BED, BED_FRAME_TOP, BED_SOIL, BED_TALL, CLOUDS, plantArt, plantCrown, PLANT_FOOT, plantScale, PLANT_TALL, YARD, YARD_FENCE, YARD_FRONT, YARD_GATE_X, YARD_HILLTOP, YARD_LAWN, YARD_LAWN_X, YARD_POND_END, YARD_POND_RIGHT, YARD_RIDGE, YARD_SWAY, YARD_TALL } from './gardenArt';
+import { BED, BED_DEPTH, BED_REACH, BED_SOIL, BED_TALL, FENCE, FENCE_BAND, CLOUDS, plantArt, plantCrown, PLANT_FOOT, plantScale, PLANT_TALL, YARD, YARD_FENCE, YARD_FRONT, YARD_GATE_X, YARD_HILLTOP, YARD_LAWN, YARD_LAWN_X, YARD_POND_END, YARD_POND_RIGHT, YARD_RIDGE, YARD_SWAY, YARD_TALL } from './gardenArt';
 import { careOf } from './gardenUi';
 import { tierOf } from './tiers';
 import { pctOrigin } from '../../ui/transformOrigin';
@@ -81,23 +81,75 @@ export const plotPlaces = (count: number, width: number, height: number, top: nu
 type Spot = { x: number; y: number };
 type Lane = { y: number; left: number; right: number; kind: 'lawn' | 'front' | 'aisle' };
 
+/** The ground a plot's bed takes (not its picture, which is wider and taller): an ellipse round the middle of its soil.
+ * The pet never sets a foot in it. */
+export const bedGround = (place: { x: number; feet: number; w: number }) =>
+  ({ x: place.x, y: place.feet - place.w * BED_SOIL, rx: place.w * BED_REACH, ry: place.w * BED_DEPTH });
+/** Whether a point of the ground is on a bed, or nearer to one than `clear`. */
+export function onBed(spot: Spot, places: readonly { x: number; feet: number; w: number }[], clear = 0) {
+  return places.some((place) => {
+    const g = bedGround(place);
+    return ((spot.x - g.x) / (g.rx + clear)) ** 2 + ((spot.y - g.y) / (g.ry + clear)) ** 2 < 1;
+  });
+}
+/** How far the pet's feet keep from the edge of a bed. */
+const FOOT = 4;
+
 /** Where the pet can walk: the lawn behind the fence, the ground in front of it (from the pond on) and the aisles between
- * the rows of beds. It gets from one to another through the gate or round the outside of the beds. */
+ * the rows of beds, each down the middle of the ground left between one row's near edge and the next one's far edge. It
+ * gets from one to another through the gate or round the outside of the beds, clear of their ground. */
 export function gardenPaths(yard: ReturnType<typeof yardLayout>, width: number) {
   const wide = width * yard.zoom;
   const across = (share: number) => (width - wide) / 2 + share * wide;
   const down = (share: number) => yard.picTop + share * yard.tall;
   const widest = Math.max(...yard.widths);
-  const margin = Math.max(12, ((width - widest * 3.24) / 2) * 0.9);
+  // Outside the outer beds' ground, however tightly a narrow phone packs them.
+  const clear = width / 2 - widest * (1.08 + BED_REACH) - FOOT;
+  const margin = Math.min(Math.max(12, ((width - widest * 3.24) / 2) * 0.9), clear);
   const sides = [margin, width - margin] as const;
   const lanes: Lane[] = [
     { y: down(YARD_LAWN), left: across(YARD_LAWN_X[0]), right: across(YARD_LAWN_X[1]), kind: 'lawn' },
     { y: down(YARD_FRONT), left: across(YARD_POND_RIGHT), right: sides[1], kind: 'front' },
-    ...yard.rowFeet.slice(1).map((feet, r) => ({ y: feet - yard.widths[r + 1] * BED_FRAME_TOP - 2, left: sides[0], right: sides[1], kind: 'aisle' as const })),
+    ...yard.rowFeet.slice(1).map((feet, r) => {
+      const near = yard.rowFeet[r] - yard.widths[r] * (BED_SOIL - BED_DEPTH);
+      const far = feet - yard.widths[r + 1] * (BED_SOIL + BED_DEPTH);
+      return { y: (near + far) / 2, left: sides[0], right: sides[1], kind: 'aisle' as const };
+    }),
   ];
   return { lanes, sides, gateX: across(YARD_GATE_X) };
 }
+
+/** Where the pet goes to watch a plot being cared for: on the lane behind its row, in the gap beside it, so it looks over
+ * the bed and never stands in it or in front of what floats up from it. */
+export function careSpot({ lanes }: { lanes: readonly Lane[] }, place: ReturnType<typeof plotPlaces>[number], column: number): Spot {
+  const lane = lanes[1 + place.row] ?? lanes[lanes.length - 1];
+  const side = column === 2 ? -1 : 1;
+  return { x: Math.min(Math.max(place.x + side * (place.pitch / 2), lane.left), lane.right), y: lane.y };
+}
+
+/**
+ * Depth by the ground (Y-sorting): everything standing in the yard is drawn by the line where it meets the ground (a
+ * bed's soil, a tree's foot, the fence's foot, the pet's feet), never by the top of its picture: the lower on the screen,
+ * the nearer, the later. `feet` are those lines for what stands still. `still(y)` is the z of one of them; `walker(y)` the
+ * z of the pet with its feet on `y`, in front of what stands on the same line; `above` is over all of them.
+ */
+export function groundOrder(feet: readonly number[]) {
+  const lines = [...feet].sort((a, b) => a - b);
+  const behind = (y: number, orEqual: boolean) => { let n = 0; while (n < lines.length && (orEqual ? lines[n] <= y : lines[n] < y)) n++; return n; };
+  return { still: (y: number) => 2 + 2 * behind(y, false), walker: (y: number) => 1 + 2 * behind(y, true), above: 3 + 2 * lines.length };
+}
 type Paths = ReturnType<typeof gardenPaths>;
+type Yard = ReturnType<typeof yardLayout>;
+
+/** Where each tree and flower over the land stands: its box on the scene and its foot. */
+function swayBoxes(width: number, yard: Yard) {
+  const wide = width * yard.zoom, left = (width - wide) / 2;
+  const lastRow = yard.rowFeet[yard.rowFeet.length - 1];
+  return YARD_SWAY.map((sway) => {
+    const top = Math.max(yard.picTop + sway.y * yard.tall, sway.low ? lastRow : 0), height = sway.h * yard.tall;
+    return { sway, left: left + sway.x * wide, top, width: sway.w * wide, height, foot: top + height };
+  });
+}
 
 /** The straight legs from one spot to another, along the lanes: never through a bed. */
 export function gardenRoute({ lanes, sides, gateX }: Paths, from: Spot, to: Spot): Spot[] {
@@ -160,17 +212,25 @@ export function GardenWorld({ plots, busy, waiting = [], selected = null, menu, 
   const lastLane = paths.lanes[paths.lanes.length - 1];
   const homeSpot = useMemo(() => ({ x: width * 0.82, y: paths.lanes[1].y }), [width, paths]);
   const depth = useMemo(() => ({ farY: paths.lanes[0].y, nearY: Math.max(lastLane.y, paths.lanes[0].y + 1), far: 0.6 }), [paths, lastLane]);
+  // Everything that stands on the ground is sorted by its foot, the pet too as it walks.
+  const sways = useMemo(() => swayBoxes(width, yard), [width, yard]);
+  const order = useMemo(() => groundOrder([...places.map((place) => bedGround(place).y), ...sways.map((box) => box.foot), fence]), [places, sways, fence]);
   const standing = useRef<Spot>(homeSpot);
-  const [petZ, setPetZ] = useState(1);
-  // In front of the rows it has passed, behind the others.
   const stepTo = async (spot: Spot) => {
-    setPetZ(1 + 2 * yard.rowFeet.filter((feet) => feet <= spot.y).length);
     standing.current = spot;
     await petRef.current?.walkTo(spot.x, spot.y);
   };
+  /** Along the lanes from wherever it really is, one straight leg at a time: never through a bed. */
+  const walkTo = async (spot: Spot, live: () => boolean) => {
+    for (const leg of gardenRoute(paths, petRef.current?.where() ?? standing.current, spot)) {
+      if (!live()) return false;
+      await stepTo(leg);
+    }
+    return live();
+  };
   const [caring, setCaring] = useState(false);
   const roams = !!pet && pet.level > 0 && animate && !caring;
-  useEffect(() => { standing.current = homeSpot; setPetZ(1 + 2 * yard.rowFeet.filter((feet) => feet <= homeSpot.y).length); }, [homeSpot, yard]);
+  useEffect(() => { standing.current = homeSpot; }, [homeSpot]);
   useEffect(() => {
     if (!roams) return;
     let live = true;
@@ -179,11 +239,8 @@ export function GardenWorld({ plots, busy, waiting = [], selected = null, menu, 
     void (async () => {
       await rest(between(1500, 4000));
       while (live) {
-        for (const leg of gardenRoute(paths, standing.current, nextSpot(paths, standing.current))) {
-          if (!live) return;
-          await stepTo(leg);
-        }
-        if (!live) return;
+        const from = petRef.current?.where() ?? standing.current;
+        if (!await walkTo(nextSpot(paths, from), () => live)) return;
         if (Math.random() < 0.25) await petRef.current?.act('hop');
         if (live) await rest(between(2500, 6500));
       }
@@ -192,18 +249,16 @@ export function GardenWorld({ plots, busy, waiting = [], selected = null, menu, 
   }, [roams, paths]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!fx || !places[fx.plot]) return;
-    const place = places[fx.plot];
-    const side = fx.plot % 3 === 2 ? -1 : 1;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
     setCaring(true);
-    void stepTo({ x: place.x + side * (place.w * 0.62), y: place.feet - 6 }).then(() => {
-      if (!live) return undefined;
+    void walkTo(careSpot(paths, places[fx.plot], fx.plot % 3), () => live).then((there) => {
+      if (!there) return undefined;
       return petRef.current?.act('hop');
     }).then(() => {
       if (live) timer = setTimeout(() => {
         setCaring(false);
-        if (!animate) void stepTo(homeSpot);
+        if (!animate) void walkTo(homeSpot, () => live);
       }, 3200);
     });
     return () => { live = false; if (timer) clearTimeout(timer); };
@@ -217,13 +272,17 @@ export function GardenWorld({ plots, busy, waiting = [], selected = null, menu, 
   return (
     <View style={s.fill} onLayout={onLayout} testID="garden-world">
       <ScrollView scrollEnabled={content > height + 1} bounces={false} overScrollMode="never" showsVerticalScrollIndicator={false} contentContainerStyle={{ height: content }}>
-        <Backdrop width={width} top={top} yard={yard} horizon={horizon} c={c} hours={hours} cover={mood.cover} wind={mood.wind} />
+        <Backdrop width={width} top={top} yard={yard} horizon={horizon} c={c} hours={hours} cover={mood.cover} />
         {/* Under the pet and the plots: a tap on the grass, the sky or the pond. */}
         {onPressScene ? <Pressable onPress={onPressScene} style={StyleSheet.absoluteFill} accessible={false} importantForAccessibility="no" testID="garden-scene-backdrop" /> : null}
-        {pet && pet.level > 0 ? <LivingPet ref={petRef} pet={pet.id} level={pet.level} size={petSize} x={homeSpot.x} y={homeSpot.y} depth={depth} zIndex={petZ} shadow={{ dx: cast.dx, stretch: cast.stretch, opacity: c.shadow }} /> : null}
-        {plots.map((plot, i) => <PlotSpot key={plot.plot} plot={plot} place={places[i]} busy={busy === plot.plot || waiting.includes(plot.plot)} ready={ready(plot)} selected={chosen === plot.plot}
+        {/* What stands on the ground, each at the depth of its foot: the fence, the trees and flowers, the beds with their
+            plants, and the pet, whose depth follows its feet as it walks. Taps are the plots' alone. */}
+        <YardFence width={width} yard={yard} night={c.stars} z={order.still(fence)} />
+        <YardSways boxes={sways} wind={mood.wind} night={c.stars} order={order} />
+        {pet && pet.level > 0 ? <LivingPet ref={petRef} pet={pet.id} level={pet.level} size={petSize} x={homeSpot.x} y={homeSpot.y} depth={depth} zIndex={order.walker} shadow={{ dx: cast.dx, stretch: cast.stretch, opacity: c.shadow }} /> : null}
+        {plots.map((plot, i) => <PlotSpot key={plot.plot} plot={plot} place={places[i]} z={order.still(bedGround(places[i]).y)} busy={busy === plot.plot || waiting.includes(plot.plot)} ready={ready(plot)} selected={chosen === plot.plot}
           label={labelFor(plot)} onPress={onPress} wind={mood.wind} night={night} fx={effects[plot.plot] ?? null} />)}
-        {chosen !== null && menu ? <MenuSpot key={chosen} plot={plots[chosen]} place={places[chosen]} width={width} top={top}>{menu}</MenuSpot> : null}
+        {chosen !== null && menu ? <MenuSpot key={chosen} plot={plots[chosen]} place={places[chosen]} width={width} top={top} z={order.above}>{menu}</MenuSpot> : null}
       </ScrollView>
       <Fireflies width={width} top={horizon} height={area * 0.8} strength={c.fireflies} />
       <Fog height={height} strength={mood.fog} top={0.2} />
@@ -273,20 +332,32 @@ export const YardClouds = memo(function YardClouds({ width, top, horizon, opacit
   return <View pointerEvents="none" style={StyleSheet.absoluteFill}>{layer(0, far)}{layer(1, near)}</View>;
 });
 
-/** The trees and flowers over the land, each moving from its foot in its own time. The flowers in the grass never stand among the plots, however short the phone. */
-const YardSways = memo(function YardSways({ width, yard, wind, night }: { width: number; yard: ReturnType<typeof yardLayout>; wind: number; night: number }) {
-  const wide = width * yard.zoom, left = (width - wide) / 2;
-  const lastRow = yard.rowFeet[yard.rowFeet.length - 1];
-  return <>{YARD_SWAY.map((sway) => (
-    <Sway key={sway.ms} wind={Math.max(wind, 0.6)} depth={sway.depth} ms={sway.ms} rest={[0, 700]} style={{ position: 'absolute', left: left + sway.x * wide, top: Math.max(yard.picTop + sway.y * yard.tall, sway.low ? lastRow : 0), width: sway.w * wide, height: sway.h * yard.tall }}>
-      <Image source={sway.day} resizeMode="stretch" fadeDuration={0} accessibilityIgnoresInvertColors style={s.layer} />
-      {night > 0 ? <Image source={sway.night} resizeMode="stretch" fadeDuration={0} accessibilityIgnoresInvertColors style={[s.layer, { opacity: night }]} /> : null}
-    </Sway>
+/** The trees and flowers over the land, each moving from its foot in its own time and standing at the depth of its foot,
+ * so the pet passes behind or in front of them. The flowers in the grass never stand among the plots, however short the phone. */
+const YardSways = memo(function YardSways({ boxes, wind, night, order }: { boxes: ReturnType<typeof swayBoxes>; wind: number; night: number; order: ReturnType<typeof groundOrder> }) {
+  return <>{boxes.map(({ sway, left, top, width, height, foot }) => (
+    <View key={sway.ms} pointerEvents="none" style={{ position: 'absolute', left, top, width, height, zIndex: order.still(foot) }} testID="garden-sway">
+      <Sway wind={Math.max(wind, 0.6)} depth={sway.depth} ms={sway.ms} rest={[0, 700]} style={StyleSheet.absoluteFill}>
+        <Image source={sway.day} resizeMode="stretch" fadeDuration={0} accessibilityIgnoresInvertColors style={s.layer} />
+        {night > 0 ? <Image source={sway.night} resizeMode="stretch" fadeDuration={0} accessibilityIgnoresInvertColors style={[s.layer, { opacity: night }]} /> : null}
+      </Sway>
+    </View>
   ))}</>;
 });
 
+/** The fence and the stones at its foot, cut out of the land's picture and laid back over it at the depth of the fence's
+ * foot: the pet on the lawn walks behind the pickets, and in front of them once through the gate. */
+const YardFence = memo(function YardFence({ width, yard, night, z }: { width: number; yard: Yard; night: number; z: number }) {
+  // The band of the land's picture the fence was cut from, standing where that band of the land is (no copy below).
+  const band = { ...yard, picTop: yard.picTop + FENCE_BAND[0] * yard.tall, tall: (FENCE_BAND[1] - FENCE_BAND[0]) * yard.tall, content: 0 };
+  return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { zIndex: z }]} testID="garden-fence">
+    <YardPicture source={FENCE.day} width={width} yard={band} />
+    {night > 0 ? <YardPicture source={FENCE.night} width={width} yard={band} opacity={night} /> : null}
+  </View>;
+});
+
 /** The real sky behind the rendered yard, whose ridge meets the horizon; night fades in over day. */
-const Backdrop = memo(function Backdrop({ width, top, yard, horizon, c, hours, cover, wind }: { width: number; top: number; yard: ReturnType<typeof yardLayout>; horizon: number; c: Light; hours: number; cover: number; wind: number }) {
+const Backdrop = memo(function Backdrop({ width, top, yard, horizon, c, hours, cover }: { width: number; top: number; yard: ReturnType<typeof yardLayout>; horizon: number; c: Light; hours: number; cover: number }) {
   return <View pointerEvents="none" style={StyleSheet.absoluteFill}>
     {/* The sky's palest colour meets the hills. */}
     <LinearGradient colors={c.sky} end={{ x: 0, y: Math.min(1, horizon / yard.content) }} style={StyleSheet.absoluteFill} />
@@ -296,7 +367,6 @@ const Backdrop = memo(function Backdrop({ width, top, yard, horizon, c, hours, c
     <YardClouds width={width} top={top} horizon={horizon} opacity={c.cloudOpacity} night={c.stars} cover={Math.max(cover, 0.5)} />
     <YardPicture source={YARD.day} width={width} yard={yard} />
     {c.stars > 0 ? <YardPicture source={YARD.night} width={width} yard={yard} opacity={c.stars} /> : null}
-    <YardSways width={width} yard={yard} wind={wind} night={c.stars} />
   </View>;
 });
 
@@ -335,7 +405,7 @@ const plantTop = (plot: GardenPlot, place: ReturnType<typeof plotPlaces>[number]
 
 /** The chosen plant's menu, over its leaves; under its bed when there is no room above (the first row on a short phone),
  * and never past the scene's edges. It is measured once drawn: until then a usual size. */
-function MenuSpot({ plot, place, width, top, children }: { plot: GardenPlot; place: ReturnType<typeof plotPlaces>[number]; width: number; top: number; children: React.ReactNode }) {
+function MenuSpot({ plot, place, width, top, z, children }: { plot: GardenPlot; place: ReturnType<typeof plotPlaces>[number]; width: number; top: number; z: number; children: React.ReactNode }) {
   const { animate } = useWorldMotion();
   const [size, setSize] = useState({ w: 220, h: 100 });
   const appear = useRef(new Animated.Value(animate ? 0 : 1)).current;
@@ -352,7 +422,7 @@ function MenuSpot({ plot, place, width, top, children }: { plot: GardenPlot; pla
   const notch = Math.min(Math.max(16, place.x - x), size.w - 16);
   return (
     <Animated.View onLayout={(e) => { const { width: w, height: h } = e.nativeEvent.layout; setSize((was) => (was.w === w && was.h === h ? was : { w, h })); }}
-      style={[s.menuSpot, { left: x, top: y, maxWidth: width - 16, opacity: appear, transformOrigin: pctOrigin((notch / size.w) * 100, below ? 0 : 100),
+      testID="garden-menu" style={[s.menuSpot, { zIndex: z, left: x, top: y, maxWidth: width - 16, opacity: appear, transformOrigin: pctOrigin((notch / size.w) * 100, below ? 0 : 100),
         transform: [{ scale: appear.interpolate({ inputRange: [0, 1], outputRange: [0.86, 1] }) }] }]}>
       {children}
     </Animated.View>
@@ -373,7 +443,7 @@ function useNoticed(selected: boolean) {
   return bounce.interpolate({ inputRange: [0, 0.35, 0.7, 1], outputRange: [1, 1.07, 0.98, 1] });
 }
 
-function PlotSpot({ plot, place, busy, ready, selected, label, onPress, wind, night, fx }: { plot: GardenPlot; place: ReturnType<typeof plotPlaces>[number]; busy: boolean; ready: boolean;
+function PlotSpot({ plot, place, z, busy, ready, selected, label, onPress, wind, night, fx }: { plot: GardenPlot; place: ReturnType<typeof plotPlaces>[number]; z: number; busy: boolean; ready: boolean;
   selected: boolean; label: string; onPress: (plot: GardenPlot) => void; wind: number; night: boolean; fx: GardenFx | null }) {
   const art = plot.empty ? null : plantArt(plot, night);
   const ripe = !plot.empty && (plot.ready ?? plot.grown);
@@ -388,7 +458,7 @@ function PlotSpot({ plot, place, busy, ready, selected, label, onPress, wind, ni
   // Taller plants bend more, and no two take the same time.
   const depth = plot.empty ? 0 : 1.6 + (plot.stage / Math.max(1, (plot.stage_count ?? 3) - 1)) * 1.8;
   return (
-    <View style={[s.plot, { left: place.x - pitch / 2, top: place.feet - h, width: pitch, height: h, zIndex: 2 * (place.row + 1) }]} testID={`garden-plot-${plot.plot}-area`}>
+    <View style={[s.plot, { left: place.x - pitch / 2, top: place.feet - h, width: pitch, height: h, zIndex: z }]} testID={`garden-plot-${plot.plot}-area`}>
       <Hit onPress={() => onPress(plot)} sink={0.96} accessibilityRole="button" accessibilityLabel={label} testID={`garden-plot-${plot.plot}`} style={{ width: pitch, height: h }}>
         {/* Nothing in it takes a finger: what rises above the plot (a tall plant) doesn't take the taps of the plot behind. */}
         <View pointerEvents="none" style={[s.bedSpot, { left: (pitch - w) / 2, width: w, height: w * BED_TALL }]}>
@@ -618,7 +688,7 @@ const s = StyleSheet.create({
   readyRing: { position: 'absolute', borderWidth: 2, borderColor: 'rgba(255,255,255,0.9)', backgroundColor: 'rgba(255,255,255,0.08)' },
   selectedRing: { position: 'absolute', borderWidth: 3, borderColor: '#FFFFFF', backgroundColor: 'rgba(255,255,255,0.24)',
     shadowColor: '#FFFFFF', shadowOpacity: 0.9, shadowRadius: 6, shadowOffset: { width: 0, height: 0 } },
-  menuSpot: { position: 'absolute', zIndex: 300, elevation: 8 },
+  menuSpot: { position: 'absolute', elevation: 8 },
   plantWrap: { position: 'absolute' },
   gain: { position: 'absolute', left: -48, right: -48, alignItems: 'center' },
   gainPill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10 },

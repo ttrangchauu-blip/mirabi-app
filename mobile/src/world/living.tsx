@@ -209,6 +209,8 @@ export const Fireflies = memo(function Fireflies({ width, top, height, strength 
 export type LivingPetHandle = {
   /** Plays an act; resolves when it is done. */ act: (name: ActName) => Promise<void>;
   /** Walks to a point of the scene at its strolling pace, feet in step with the ground; resolves on arrival. */ walkTo: (x: number, y: number) => Promise<void>;
+  /** Where its feet are now: where a walk cut short really left it while its depth is followed (`zIndex` given as a
+   * function), else where it was last sent. */ where: () => { x: number; y: number };
 };
 
 /** Points walked per full loop of the walk strip (two steps), as a share of the pet's size. */
@@ -224,7 +226,8 @@ export const LivingPet = React.forwardRef<LivingPetHandle, {
   /** Soft contact shadow: its offset and stretch follow the sun; `opacity` the light. */ shadow?: { dx: number; stretch: number; opacity: number };
   /** Driven from outside (the road going past on a walk). */ phase?: Animated.Value; walking?: boolean; facing?: 1 | -1; initialState?: PetState;
   /** Smaller the further back it stands: its scale at the feet line `farY`, full size at `nearY`. */ depth?: { farY: number; nearY: number; far: number };
-  /** Among its siblings: in front of what it has walked past. */ zIndex?: number;
+  /** Among its siblings: a number, or the z for the line its feet are on, followed as it walks (scene depth sorting by
+   * the ground, never by the top of its picture). */ zIndex?: number | ((feetY: number) => number);
 }>(function LivingPet({ pet, level, size, x, y, shadow, phase, walking = false, facing = 1, initialState = 'idle', depth, zIndex }, ref) {
   const { animate } = useWorldMotion();
   const [state, send] = usePetMachine(initialState);
@@ -233,11 +236,29 @@ export const LivingPet = React.forwardRef<LivingPetHandle, {
   const top = useRef(new Animated.Value(y - size)).current;
   const stride = useRef(new Animated.Value(0)).current;
   const pose = useRef({ x, y });
+  // Where its feet really are, kept while its depth is followed: it walks in front of a bed or behind it as it goes, not
+  // when it sets off.
+  const depthAt = typeof zIndex === 'function' ? zIndex : null;
+  const feet = useRef({ x, y });
+  const [z, setZ] = useState(() => (depthAt ? depthAt(y) : zIndex as number | undefined));
+  const zAt = useRef(depthAt);
+  zAt.current = depthAt;
+  const refollow = useRef(() => {});
+  useEffect(() => {
+    if (!depthAt) { setZ(zIndex as number | undefined); return undefined; }
+    const follow = () => { const next = zAt.current?.(feet.current.y); setZ((was) => (was === next ? was : next)); };
+    follow();
+    refollow.current = follow;
+    const onTop = top.addListener(({ value }) => { feet.current = { ...feet.current, y: value + size }; follow(); });
+    const onLeft = left.addListener(({ value }) => { feet.current = { ...feet.current, x: value + size / 2 }; });
+    return () => { refollow.current = () => {}; top.removeListener(onTop); left.removeListener(onLeft); };
+  }, [depthAt, zIndex, top, left, size]);
   const [turn, setTurn] = useState<1 | -1>(facing);
   useEffect(() => { setTurn(facing); }, [facing]);
   useEffect(() => {
     if (pose.current.x === x && pose.current.y === y) return;
     pose.current = { x, y };
+    feet.current = { x, y };
     left.setValue(x - size / 2); top.setValue(y - size);
   }, [x, y, size, left, top]);
   // The walk strip while something outside moves it, or while it walks by itself.
@@ -274,12 +295,21 @@ export const LivingPet = React.forwardRef<LivingPetHandle, {
         running.current.start(({ finished }) => {
           stride.setValue(0);
           send('ARRIVE');
-          if (finished) { running.current = playAct(PET_ACTS.stop, values); running.current.start(() => resolve()); } else resolve();
+          if (finished) {
+            // Where it was going, even if no step of the way was heard from the native side.
+            if (zAt.current) { feet.current = { x: toX, y: toY }; refollow.current(); }
+            running.current = playAct(PET_ACTS.stop, values); running.current.start(() => resolve());
+          } else {
+            // Stopped on the way: the next walk starts from here, not from where this one was going.
+            if (zAt.current) pose.current = { ...feet.current };
+            resolve();
+          }
         });
       };
       running.current = playAct(PET_ACTS.stepOff, values);
       running.current.start(start);
     }),
+    where: () => (zAt.current ? { ...feet.current } : { ...pose.current }),
   }), [animate, size, send, values, left, top, stride]);
 
   const art = artFor(state);
@@ -288,7 +318,7 @@ export const LivingPet = React.forwardRef<LivingPetHandle, {
   const drawn = hasSprite(pet, level, 'walk');
   const motes = useWorldMotion().level === 'full' && level > 0 && state === 'idle';
   return (
-    <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width: size, height: size, zIndex, transformOrigin: '50% 100%', transform: [{ translateX: left }, { translateY: top },
+    <Animated.View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width: size, height: size, zIndex: z, transformOrigin: '50% 100%', transform: [{ translateX: left }, { translateY: top },
       ...(depth ? [{ scale: top.interpolate({ inputRange: [depth.farY - size, depth.nearY - size], outputRange: [depth.far, 1], extrapolate: 'clamp' }) }] : [])] }} testID={`living-pet-${state}`}
       accessible accessibilityLabel={`${petById(pet).name}: ${STATE_WORDS[state]}`}>
       {shadow ? <View style={[s.shadow, { left: size * 0.22 + shadow.dx, bottom: 1, width: size * 0.56, height: size * 0.07, opacity: Math.min(0.28, shadow.opacity * 1.4), transform: [{ scaleX: shadow.stretch }] }]} /> : null}

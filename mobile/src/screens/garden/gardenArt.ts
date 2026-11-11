@@ -9,6 +9,10 @@ export const BED = {
   dry: { day: require('../../../assets/world/yard/bed-dry-day.webp'), night: require('../../../assets/world/yard/bed-dry-night.webp') },
   wet: { day: require('../../../assets/world/yard/bed-wet-day.webp'), night: require('../../../assets/world/yard/bed-wet-night.webp') },
 };
+/** The fence (and the stones at its foot) cut back out of the land by `scripts/render-scenes/cut-fence.html`, so it can
+ * stand in front of the pet on the lawn. It covers this band of the land's height, which it must match. */
+export const FENCE = { day: require('../../../assets/world/yard/fence-day.webp'), night: require('../../../assets/world/yard/fence-night.webp') };
+export const FENCE_BAND = [218 / 1500, 309 / 1500] as const;
 /** What moves over the land, each from its foot: boxes as shares of the land's picture (`cut-yard.mjs` prints them), its own time and how far it bends. */
 export const YARD_SWAY: { day: ImageSourcePropType; night: ImageSourcePropType; x: number; y: number; w: number; h: number; ms: number; depth: number; low?: boolean }[] = [
   { day: require('../../../assets/world/yard/treeL-day.webp'), night: require('../../../assets/world/yard/treeL-night.webp'), x: 0, y: 0.0633, w: 0.182, h: 0.1513, ms: 3400, depth: 0.7 },
@@ -78,6 +82,11 @@ export const YARD_POND_RIGHT = 0.37;
 export const BED_TALL = 0.5;
 export const BED_FRAME_TOP = 0.37;
 export const BED_SOIL = 0.235;
+/** The ground a bed takes, measured on its picture (the ring of stones, less its grass): an ellipse round the middle of
+ * its soil, `BED_SOIL` over its foot, this wide and deep either way as shares of its width. Its near edge is that much
+ * less than `BED_SOIL` over the foot, its far edge that much more. What the pet may not walk into. */
+export const BED_REACH = 0.42;
+export const BED_DEPTH = 0.155;
 /** A plant's picture over its width; its foot is at FOOT of its height from the top. */
 export const PLANT_TALL = 1.4;
 export const PLANT_FOOT = 0.79;
