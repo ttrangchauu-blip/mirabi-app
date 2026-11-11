@@ -18,6 +18,8 @@ import { useToast } from '../../ui/Toast';
 import { mixColor } from '../../components/daylight';
 import type { Element } from '../../elements';
 import { WalkLandscape } from './WalkLandscape';
+import { DailyMessageHomeCard } from '../dailyMessage/HomeCard';
+import { dailyMessageEligible } from '../../dailyMessage/access';
 import { formatRemaining, normalizePetSpace, type PetSpace } from './petSpace';
 import { Dashboard, Quest, request, resolveQuestId, ScheduledTask, showError, taskRepeatDetail } from './shared';
 import { combineLocal, todayOf } from './taskDateTime';
@@ -52,9 +54,10 @@ type Props = { user: User; dashboard: Dashboard | null;
   /** The egg's hatching (usePetHatch): it plays in the pet frame, ahead of anything else there. */
   hatch?: { phase: HatchPhase; level: number | null; waitingReturn: boolean; onPlayed: () => void };
   /** Every answer of /api/pet/space, for the hatching to follow. */ onPetSpace?: (space: unknown) => void;
-  /** Cuộc sống Mirabi → Bạn bè. */ onOpenFriends?: () => void };
+  /** Cuộc sống Mirabi → Bạn bè. */ onOpenFriends?: () => void;
+  /** Thông điệp mỗi ngày (grade 10 and up): the day's card. */ onOpenDailyMessage?: () => void };
 
-export function HomeTab({ user, dashboard, dashboardFailed = false, onRetryDashboard, onNavigate, onOpenProfile, onOpenStreak, onOpenDailyQuests, onOpenTaskCreate, onQuestChanged, petSpaceVersion = 0, onPetReturned, onOpenPetGifts, onOpenStudyTogether, onOpenFreeStudy, onOpenFriends, onOpenMemories, onOpenNotifications, hatch, onPetSpace }: Props) {
+export function HomeTab({ user, dashboard, dashboardFailed = false, onRetryDashboard, onNavigate, onOpenProfile, onOpenStreak, onOpenDailyQuests, onOpenTaskCreate, onQuestChanged, petSpaceVersion = 0, onPetReturned, onOpenPetGifts, onOpenStudyTogether, onOpenFreeStudy, onOpenFriends, onOpenMemories, onOpenNotifications, hatch, onPetSpace, onOpenDailyMessage }: Props) {
   const theme = useTheme();
   const { t } = theme;
   const styles = useStyles();
@@ -219,6 +222,8 @@ export function HomeTab({ user, dashboard, dashboardFailed = false, onRetryDashb
         <Stat icon="time-outline" value={dashboard ? formatNumber(dashboard.study?.total_minutes ?? 0) : '–'} label="Phút tập trung" />
         <Stat icon="star-outline" value={formatNumber(user.xp)} label="XP" />
       </View>
+
+      {onOpenDailyMessage && dailyMessageEligible(user) ? <DailyMessageHomeCard userId={user.id} pet={{ id: user.pet, level: user.level }} onOpen={onOpenDailyMessage} /> : null}
 
       <Card style={styles.questCard}>
         <Pressable onPress={() => setTasksOpen((open) => !open)} accessibilityRole="button" accessibilityState={{ expanded: tasksOpen }}

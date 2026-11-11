@@ -147,14 +147,14 @@ def test_preferences_start_empty_and_are_private(client):
 def test_app_settings_follow_the_account_with_the_world_settings(client):
     headers = login(client)
     first = client.get("/api/world/preferences", headers=headers).json()["settings"]
-    assert first["notifications"] == {"enabled": True, "focus": True, "pet": True, "achievements": True, "friends": True}
+    assert first["notifications"] == {"enabled": True, "focus": True, "pet": True, "achievements": True, "friends": True, "daily_message": False}
     assert first["language"] is None and first["theme"] == "system"
     body = {"version": 0, "settings": {"sound": False, "language": "vi", "theme": "dark",
                                        "notifications": {"enabled": False, "focus": True, "pet": False, "achievements": True, "friends": True}}}
     saved = client.put("/api/world/preferences", headers=headers, json=body).json()["settings"]
     assert saved["theme"] == "dark" and saved["language"] == "vi" and saved["sound"] is False
     # Turning everything off keeps each choice underneath.
-    assert saved["notifications"] == {"enabled": False, "focus": True, "pet": False, "achievements": True, "friends": True}
+    assert saved["notifications"] == {"enabled": False, "focus": True, "pet": False, "achievements": True, "friends": True, "daily_message": False}
     again = client.get("/api/world/preferences", headers=headers).json()["settings"]
     assert again == saved
 

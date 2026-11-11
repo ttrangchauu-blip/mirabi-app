@@ -11,6 +11,7 @@ from . import auth, campus, career, community, companion, dashboard, profile, st
 from . import friends, notifications, realtime, room_chat, study_rooms, study_together, team_quests
 from . import education, garden, inventory, learning, learning_history, learning_unlocks, lesson_api, memories, pet_room, room_visits
 from . import achievements, adventure, careers, finance, game_tutorials, life, town, work, world
+from . import daily_message
 from .learning_content import seed_learning_content
 from .config import settings
 from .db import SessionLocal, engine
@@ -44,6 +45,8 @@ def startup():
         finance.seed_categories(db)
         town.seed_town(db)
         careers.seed_careers(db)
+        # Thông điệp mỗi ngày: the 500 messages by code (a library that fails its checks stops the server here).
+        daily_message.seed_messages(db)
         db.commit()
 
 
@@ -187,6 +190,8 @@ app.router.routes.extend(careers.admin_router.routes)
 app.router.routes.extend(game_tutorials.router.routes)
 # Thành tựu: badges read from every feature's own records (achievements.py).
 app.router.routes.extend(achievements.router.routes)
+# Thông điệp mỗi ngày (/api/daily-message/...).
+app.router.routes.extend(daily_message.router.routes)
 
 
 @app.get("/", tags=["health"])

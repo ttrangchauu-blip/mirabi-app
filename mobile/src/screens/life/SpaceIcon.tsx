@@ -36,6 +36,11 @@ export function SpaceIcon({ space, size = 24, active = true }: { space: LifeSpac
         <Path d="m15.8 8.2-2.3 5.3-5.3 2.3 2.3-5.3Z" fill={fill('#F2845C', q.mid)} {...edge} />
         <Circle cx="12" cy="12" r="1" fill={ink} />
       </> : null}
+      {space === 'spirit' ? <>
+        <Path d="M15.6 4.2a8 8 0 1 0 4.2 12.6 6.6 6.6 0 0 1-4.2-12.6Z" fill={fill('#C9C2F7', q.pale)} {...edge} />
+        <Path d="M17.6 6.4l.7 1.5 1.5.7-1.5.7-.7 1.5-.7-1.5-1.5-.7 1.5-.7Z" fill={fill('#FFD36B', q.mid)} stroke="none" />
+        <Circle cx="9.2" cy="12.4" r="1" fill={fill('#8E7FE0', q.mid)} stroke="none" />
+      </> : null}
       {space === 'friends' ? <>
         <Circle cx="8.6" cy="9" r="3.4" fill={fill('#F7B5CB', q.pale)} {...edge} />
         <Path d="M2.8 19.4c.3-3.6 2.6-5.6 5.8-5.6s5.5 2 5.8 5.6Z" fill={fill('#F7B5CB', q.pale)} {...edge} />

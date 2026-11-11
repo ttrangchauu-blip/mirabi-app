@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, useColorScheme, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '../../components/Typography';
 import { LANGUAGES, type LanguageChoice, type Translate, type TranslationKey, languageName, resolveLanguage, useLanguage } from '../../i18n';
-import { NOTIFICATIONS_SUPPORTED, type NoticeKind, type Permission, useNotificationPermission } from '../../notifications/permission';
+import { NOTIFICATIONS_SUPPORTED, type NoticeKind, type Permission, permissionToSchedule, useNotificationPermission } from '../../notifications/permission';
 import { type NotificationSettings, type ThemeMode, useAccountSettings } from '../../settings/accountSettings';
 import { radius, type as typeScale } from '../../ui/design';
 import { Button, Card, SectionHeader } from '../../ui/kit';
@@ -31,6 +31,8 @@ const KINDS: Kind[] = [
   { kind: 'pet', group: 'settings.notifications.groupPet', label: 'settings.notifications.pet', hint: 'settings.notifications.petHint', device: true },
   { kind: 'achievements', group: 'settings.notifications.groupAchievements', label: 'settings.notifications.achievements', hint: 'settings.notifications.achievementsHint', device: false },
   { kind: 'friends', group: 'settings.notifications.groupFriends', label: 'settings.notifications.friends', hint: 'settings.notifications.friendsHint', device: false },
+  // Only for users who have Thông điệp mỗi ngày (grade 10 and up: dailyMessage/access.ts).
+  { kind: 'daily_message', group: 'settings.notifications.groupDailyMessage', label: 'settings.notifications.dailyMessage', hint: 'settings.notifications.dailyMessageHint', device: true },
 ];
 
 /**
@@ -38,7 +40,7 @@ const KINDS: Kind[] = [
  * choice. Turning it on asks the device the first time; if the device says no, it stays off rather than look on.
  * The device's permission is shown on its own, with the way to the device's settings when Mirabi may not ask again.
  */
-export function NotificationSettingsScreen({ userId, onBack }: { userId: number; onBack: () => void }) {
+export function NotificationSettingsScreen({ userId, onBack, dailyMessage = false }: { userId: number; onBack: () => void; /** The user has Thông điệp mỗi ngày. */ dailyMessage?: boolean }) {
   const { t: tr } = useLanguage();
   const { t } = useTheme();
   const s = useStyles();
@@ -55,7 +57,12 @@ export function NotificationSettingsScreen({ userId, onBack }: { userId: number;
     }
     save((current) => ({ notifications: { ...current.notifications, enabled: on } }));
   }
-  const setKind = (kind: NoticeKind, on: boolean) => save((current) => ({ notifications: { ...current.notifications, [kind]: on } }));
+  const setKind = (kind: NoticeKind, on: boolean) => {
+    save((current) => ({ notifications: { ...current.notifications, [kind]: on } }));
+    // A reminder newly asked for: the device is asked once if it never was (later answers are respected).
+    if (on && kind === 'daily_message' && NOTIFICATIONS_SUPPORTED) void permissionToSchedule();
+  };
+  const kinds = KINDS.filter((k) => k.kind !== 'daily_message' || dailyMessage);
 
   return (
     <>
@@ -85,7 +92,7 @@ export function NotificationSettingsScreen({ userId, onBack }: { userId: number;
         <ToggleRow label={tr('settings.notifications.master')} description={tr('settings.notifications.masterHint')}
           value={prefs.enabled} onChange={(on) => { void setMaster(on); }} testID="notifications-master" />
       </Card>
-      {KINDS.map(({ kind, group, label, hint, device }) => (
+      {kinds.map(({ kind, group, label, hint, device }) => (
         <React.Fragment key={kind}>
           <SectionHeader title={tr(group)} />
           <Card style={s.group}>

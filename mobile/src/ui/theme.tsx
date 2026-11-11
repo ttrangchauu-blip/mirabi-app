@@ -128,6 +128,55 @@ const darkTones: typeof lightTones = {
   sea: { ink: '#8FE3EE', from: '#173A47', to: '#1D4856' },
 };
 
+/**
+ * Thông điệp mỗi ngày: one look per category of the card (and GIFT, the card's back before it is turned over). `from`
+ * and `to` are the card's gradient, `ink` its text (contrast ≥ 4.5 on both ends, checked in daily-message.test.tsx),
+ * `accent` the small decorations, `chip` the label's pill. Soft pastels on light; deep washes of the same hue on dark.
+ */
+export type MessageLook = { from: string; to: string; ink: string; accent: string; chip: string };
+export type MessageLookKey = 'GIFT' | 'RECOVERY' | 'ENERGY' | 'LET_GO' | 'REFLECTION' | 'CONNECTION';
+const lightMessageLooks: Record<MessageLookKey, MessageLook> = {
+  GIFT: { from: '#E4F4FC', to: '#C3E3F6', ink: '#14507C', accent: '#4A9BD0', chip: 'rgba(255,255,255,0.7)' },
+  RECOVERY: { from: '#E6F8EF', to: '#C3EBD7', ink: '#1C5A41', accent: '#3E9B70', chip: 'rgba(255,255,255,0.72)' },
+  ENERGY: { from: '#FFF3DF', to: '#FFDCAE', ink: '#6E3D00', accent: '#D08326', chip: 'rgba(255,255,255,0.72)' },
+  LET_GO: { from: '#F3EFFF', to: '#DDD4FA', ink: '#45378F', accent: '#8574D6', chip: 'rgba(255,255,255,0.72)' },
+  REFLECTION: { from: '#3A4A82', to: '#262F63', ink: '#F1F3FF', accent: '#C3CCFF', chip: 'rgba(255,255,255,0.16)' },
+  CONNECTION: { from: '#FFEDEA', to: '#FFCFC8', ink: '#862C38', accent: '#D9606C', chip: 'rgba(255,255,255,0.72)' },
+};
+const darkMessageLooks: typeof lightMessageLooks = {
+  GIFT: { from: '#1B3B5E', to: '#14304E', ink: '#DCEFFC', accent: '#7CC8F2', chip: 'rgba(255,255,255,0.10)' },
+  RECOVERY: { from: '#173D32', to: '#123027', ink: '#BDF0D6', accent: '#6FD6A8', chip: 'rgba(255,255,255,0.10)' },
+  ENERGY: { from: '#43321B', to: '#352715', ink: '#FFDDA3', accent: '#F2B45C', chip: 'rgba(255,255,255,0.10)' },
+  LET_GO: { from: '#2E2858', to: '#241F47', ink: '#DCD4FF', accent: '#A898F2', chip: 'rgba(255,255,255,0.10)' },
+  REFLECTION: { from: '#1C2550', to: '#141B3D', ink: '#D9DFFF', accent: '#9AA8F5', chip: 'rgba(255,255,255,0.10)' },
+  CONNECTION: { from: '#45232A', to: '#381C22', ink: '#FFC4C8', accent: '#F28C95', chip: 'rgba(255,255,255,0.10)' },
+};
+
+/**
+ * The opened message's card, a small paper card rather than a block of colour: `paper` its two-stop gradient (ivory
+ * with a breath of the category), `ink` the message, `accent` the category's symbol and name, `muted` the date (each at
+ * least 4.5:1 on both ends of `paper`, checked in daily-message.test.tsx), `border` a 1px edge in the category's hue,
+ * `glow` the soft light in its corner and `wash` the screen's atmosphere behind the pet and the card (fading out).
+ * The five share one layout; only these colours, the symbol and the illustration change.
+ */
+export type MessagePaper = { paper: [string, string]; ink: string; accent: string; muted: string; border: string; glow: string; wash: [string, string, string]; bar: string };
+const paper = (p: [string, string], ink: string, accent: string, muted: string, glow: string, wash: [string, string, string], dark: boolean): MessagePaper =>
+  ({ paper: p, ink, accent, muted, border: `${accent}${dark ? '3D' : '33'}`, glow, wash, bar: dark ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.72)' });
+const lightMessagePapers: Record<Exclude<MessageLookKey, 'GIFT'>, MessagePaper> = {
+  RECOVERY: paper(['#FBFEFB', '#EAF6EE'], '#1F3329', '#2C7552', '#55705F', '#A8DDBE73', ['#F3FAF2', '#E3F3E9', '#E6F0F800'], false),
+  ENERGY: paper(['#FFFDF7', '#FFF1D9'], '#3A2A14', '#93520A', '#7A6140', '#FFCB8073', ['#FFF8EA', '#FFEBCF', '#F1EEF900'], false),
+  LET_GO: paper(['#FDFCFF', '#EFEBFB'], '#2B2645', '#5B4BB3', '#686283', '#C9BDF873', ['#F7F4FF', '#EAE4FB', '#E6EFF900'], false),
+  REFLECTION: paper(['#FBFCFF', '#EAEFFB'], '#1E2440', '#3A4A92', '#5C6587', '#B4C2F273', ['#F2F5FE', '#E1E8F9', '#ECE7F800'], false),
+  CONNECTION: paper(['#FFFCF8', '#FFEEEA'], '#3A2328', '#A93C4A', '#7E5D63', '#FFB9AE73', ['#FFF6EE', '#FCE6E6', '#E6EFFA00'], false),
+};
+const darkMessagePapers: typeof lightMessagePapers = {
+  RECOVERY: paper(['#1D2F2A', '#182824'], '#E6F5EC', '#8FDDB6', '#A9C4B6', '#8FDDB624', ['#8FDDB61C', '#8FDDB60A', '#8FDDB600'], true),
+  ENERGY: paper(['#322A1E', '#2A2319'], '#F8EEDD', '#F4C27A', '#C9B79A', '#F4C27A24', ['#F4C27A1C', '#F4C27A0A', '#F4C27A00'], true),
+  LET_GO: paper(['#29263F', '#222036'], '#ECE8FB', '#BFB2FA', '#B3ACCF', '#BFB2FA24', ['#BFB2FA1C', '#BFB2FA0A', '#BFB2FA00'], true),
+  REFLECTION: paper(['#1E2541', '#191F38'], '#E8ECFB', '#AEBBFA', '#A9B1D3', '#AEBBFA24', ['#AEBBFA1C', '#AEBBFA0A', '#AEBBFA00'], true),
+  CONNECTION: paper(['#33232A', '#2B1E24'], '#F8EAEC', '#F6A8B0', '#CDAEB3', '#F6A8B024', ['#F6A8B01C', '#F6A8B00A', '#F6A8B000'], true),
+};
+
 const elevationFor = (shadow: string, dark: boolean) => ({
   card: { shadowColor: shadow, shadowOpacity: dark ? 0.32 : 0.07, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
   raised: { shadowColor: shadow, shadowOpacity: dark ? 0.4 : 0.12, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 4 },
@@ -144,6 +193,8 @@ function build(scheme: Scheme) {
     t,
     auth: dark ? darkAuth : authTheme,
     tones: dark ? darkTones : lightTones,
+    messageLooks: dark ? darkMessageLooks : lightMessageLooks,
+    messagePapers: dark ? darkMessagePapers : lightMessagePapers,
     elevation: elevationFor(t.shadow, dark),
     glass: { backgroundColor: t.glass, borderWidth: 1, borderColor: t.glassBorder },
   };

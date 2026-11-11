@@ -1848,3 +1848,41 @@ class AchievementCheck(Base):
     # The catalog lessons found completed, with a signature of the learning sessions they were read from: the next
     # check reads the lessons again only when a session changed (JSON {"sig": str, "lessons": [keys]}).
     lessons_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+# ------------------------------------------------------------------------------------------ Thông điệp mỗi ngày
+class DailyMessageDefinition(Base):
+    """One message of the Daily Message library (daily_message.py), written and reviewed beforehand: nothing is generated
+    at runtime. Seeded by `code` from app/data/daily_messages.json, so a later edit updates the text in place; a code
+    taken out of the file is made inactive, never deleted, because users' past days still point at it.
+    `audience_json` is a JSON list of daily_message.AUDIENCES."""
+    __tablename__ = "daily_message_definitions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    category: Mapped[str] = mapped_column(String(16), index=True)
+    # Editorial only, never sent to the app: the theme inside the category and the message's one idea in a sentence.
+    topic: Mapped[str] = mapped_column(String(32), default="GENERAL", server_default="GENERAL")
+    core_idea: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    content: Mapped[str] = mapped_column(Text)
+    audience_json: Mapped[str] = mapped_column(Text, default='["GENERAL_15_PLUS"]')
+    locale: Mapped[str] = mapped_column(String(10), default="vi-VN", server_default="vi-VN")
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    weight: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class UserDailyMessage(Base):
+    """The message a user got on one day of the server calendar (days.py). Chosen once, on the first read of that day,
+    and fixed from then on: the unique key holds when several requests arrive at once. `opened_at` is when the card was
+    turned over; `saved_at` puts it in "Thông điệp của tôi" (cleared again by un-saving; the day itself stays)."""
+    __tablename__ = "user_daily_messages"
+    __table_args__ = (UniqueConstraint("user_id", "local_date", name="uq_user_daily_message_day"),
+                      Index("ix_user_daily_messages_user_message", "user_id", "message_id"))
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    message_id: Mapped[int] = mapped_column(ForeignKey("daily_message_definitions.id", ondelete="RESTRICT"))
+    local_date: Mapped[date] = mapped_column(Date)
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    saved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

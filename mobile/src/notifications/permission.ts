@@ -54,8 +54,8 @@ export function useNotificationPermission() {
 }
 
 /** Kinds that are notifications of the device (scheduled here); the others are notices inside the app. */
-export const DEVICE_KINDS = ['focus', 'pet'] as const;
-export type NoticeKind = 'focus' | 'pet' | 'achievements' | 'friends';
+export const DEVICE_KINDS = ['focus', 'pet', 'daily_message'] as const;
+export type NoticeKind = 'focus' | 'pet' | 'achievements' | 'friends' | 'daily_message';
 
 /** Whether Mirabi may notify about `kind`: the user's choice for it, and the master switch. */
 export const wants = (prefs: NotificationSettings, kind: NoticeKind) => prefs.enabled && prefs[kind];

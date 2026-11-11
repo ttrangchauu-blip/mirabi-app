@@ -125,6 +125,9 @@ class NotificationSettings(BaseModel):
     pet: bool = True  # the pet is back from its walk (scheduled on the device for the walk's return time)
     achievements: bool = True  # "Mở khóa thành tựu" notice in the app
     friends: bool = True  # friends and Study Together, shown in the app as they arrive (the inbox keeps them all)
+    # Thông điệp mỗi ngày: one reminder scheduled on the device for a day whose card isn't opened yet (never once it
+    # is). Off until the user turns it on: the message is a gift, not something to be called back for.
+    daily_message: bool = False
 
 
 class WorldSettings(BaseModel):

@@ -15,7 +15,8 @@ import { request } from '../screens/main/shared';
  */
 export type MotionChoice = 'auto' | 'reduced';
 export type ThemeMode = 'system' | 'light' | 'dark';
-export type NotificationSettings = { enabled: boolean; focus: boolean; pet: boolean; achievements: boolean; friends: boolean };
+/** `daily_message`: the morning reminder of Thông điệp mỗi ngày, off until the user turns it on. */
+export type NotificationSettings = { enabled: boolean; focus: boolean; pet: boolean; achievements: boolean; friends: boolean; daily_message: boolean };
 export type AccountSettings = {
   sound: boolean | null; effects: boolean | null; motion: MotionChoice; lamps: Record<string, boolean>;
   notifications: NotificationSettings; language: 'vi' | null; theme: ThemeMode;
@@ -24,7 +25,7 @@ type Field = keyof AccountSettings;
 /** On this device: the settings, the last version the server confirmed, and which fields it hasn't seen yet. */
 type Stored = Partial<AccountSettings> & { version?: number; dirty?: boolean; changed?: Field[] };
 
-export const DEFAULT_NOTIFICATIONS: NotificationSettings = { enabled: true, focus: true, pet: true, achievements: true, friends: true };
+export const DEFAULT_NOTIFICATIONS: NotificationSettings = { enabled: true, focus: true, pet: true, achievements: true, friends: true, daily_message: false };
 const FIELDS: Field[] = ['sound', 'effects', 'motion', 'lamps', 'notifications', 'language', 'theme'];
 
 export function settingsOf(s: Partial<AccountSettings>): AccountSettings {

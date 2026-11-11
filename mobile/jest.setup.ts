@@ -28,6 +28,8 @@ jest.mock('expo-notifications', () => ({
   requestPermissionsAsync: jest.fn(async () => ({ granted: true })), setNotificationChannelAsync: jest.fn(async () => {}),
   scheduleNotificationAsync: jest.fn(async () => 'test-notification'), cancelScheduledNotificationAsync: jest.fn(async () => {}),
   AndroidImportance: { DEFAULT: 3 }, SchedulableTriggerInputTypes: { DATE: 'date' },
+  // A tap on a notification (Thông điệp mỗi ngày opens its card): none unless a test sends one.
+  addNotificationResponseReceivedListener: jest.fn(() => ({ remove: jest.fn() })), getLastNotificationResponseAsync: jest.fn(async () => null),
 }));
 // The friend QR scanner: a camera that is allowed and shows nothing; tests call onBarcodeScanned themselves.
 jest.mock('expo-camera', () => {

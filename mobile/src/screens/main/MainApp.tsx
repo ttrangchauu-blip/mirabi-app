@@ -42,7 +42,7 @@ import type { FriendsTab } from '../together/FriendsScreen';
 import { ExploreSpace } from '../life/ExploreSpace';
 import { FriendsSpace } from '../life/FriendsSpace';
 import { LifeHub } from '../life/LifeHub';
-import { lifeTop, type LifeSpace } from '../life/spaces';
+import { lifeTop, type LifeSpace, spacesFor } from '../life/spaces';
 import { WeatherProvider } from '../../world/weather';
 import { InventoryScreen } from '../inventory/InventoryScreen';
 import { FriendGardenScreen } from '../garden/FriendGardenScreen';
@@ -63,10 +63,18 @@ import { wants } from '../../notifications/permission';
 import { usePetReturnNotice } from '../../notifications/usePetReturnNotice';
 import { useAccountSettings } from '../../settings/accountSettings';
 import { AppearanceScreen, LanguageScreen, NotificationSettingsScreen } from './AppSettingsScreens';
+import { dailyMessageEligible } from '../../dailyMessage/access';
+import { useDailyMessage } from '../../dailyMessage/api';
+import { type DailyMessage } from '../../dailyMessage/api';
+import { useDailyMessageDeepLink } from '../../dailyMessage/useDailyMessageDeepLink';
+import { useDailyMessageReminder } from '../../dailyMessage/useDailyMessageReminder';
+import { DailyMessageScreen } from '../dailyMessage/DailyMessageScreen';
+import { DailyMessageHistoryScreen } from '../dailyMessage/HistoryScreen';
+import { SpiritSpace } from '../life/SpiritSpace';
 
 export type FocusTimer = ReturnType<typeof usePomodoroTimer>;
 
-type Overlay = 'profile' | 'studyProfile' | 'educationAdmin' | 'quests' | 'streak' | 'album' | 'visit' | 'feed' | 'inventory' | 'achievements' | 'keepsakes' | 'settings' | 'notificationSettings' | 'language' | 'appearance' | 'privacy' | 'help' | 'invite' | 'password' | 'tour' | 'gardenVisit' | 'work' | 'adventure' | 'money' | 'town' | 'career';
+type Overlay = 'profile' | 'studyProfile' | 'educationAdmin' | 'quests' | 'streak' | 'album' | 'visit' | 'feed' | 'inventory' | 'achievements' | 'keepsakes' | 'settings' | 'notificationSettings' | 'language' | 'appearance' | 'privacy' | 'help' | 'invite' | 'password' | 'tour' | 'gardenVisit' | 'work' | 'adventure' | 'money' | 'town' | 'career' | 'dailyMessage' | 'myMessages' | 'dailyEntry';
 
 export function MainApp() {
   const { user, setUser, streakPopup, dismissStreakPopup, logout } = useAuth();
@@ -182,6 +190,14 @@ export function MainApp() {
   // The walk's EXP was granted when the pet came back; reloading shows the latest numbers.
   const petReward = usePetReward(loadDashboard);
   usePetReturnNotice(petReward.returnAt, user?.pet_name ?? petById(user?.pet ?? 'fox').name, wants(notices, 'pet'));
+  // Thông điệp mỗi ngày (grade 10 and up): the morning reminder, while the user wants it and the day's card is face down.
+  const dailyAllowed = dailyMessageEligible(user);
+  const daily = useDailyMessage(user?.id ?? 0, dailyAllowed);
+  useDailyMessageReminder(dailyAllowed && wants(notices, 'daily_message'), daily.today ? daily.today.opened : null);
+  // Tapping the reminder opens the day's card on Home, whatever was on screen.
+  useDailyMessageDeepLink(dailyAllowed, () => { setTab('Home'); setOverlays(['dailyMessage']); });
+  // One day opened from Thông điệp của tôi.
+  const [dailyEntry, setDailyEntry] = useState<DailyMessage | null>(null);
   // Hatching first, the walk after: the hatch's confirmation may have started it, so the pet frame reloads.
   const [hatchVersion, setHatchVersion] = useState(0);
   const userRef = useRef(user);
@@ -235,7 +251,8 @@ export function MainApp() {
   }, [inFreeStudy]);
 
   // Over the living world's scenes the status bar keeps dark icons, as before: the scenes keep their own daylight.
-  const barStyle = !overlay && tab === 'Room' ? 'dark-content' : t.statusBar;
+  // Tinh thần is no scene: it follows the interface's light or dark look like any other screen.
+  const barStyle = !overlay && tab === 'Room' && !(lifeSpace === 'spirit' && dailyAllowed) ? 'dark-content' : t.statusBar;
   useMockStatusBar(barStyle);
   if (!user) return null;
   // Every visit to "Học tập" from the menu starts on the subject screen.
@@ -291,7 +308,10 @@ export function MainApp() {
   const gardenVisit = overlay === 'gardenVisit' && gardenOwnerId !== null;
   const visiting = overlay === 'visit' && visitUserId !== null;
   const room = !overlay && tab === 'Room';
-  const sceneAlone = photoMode && room && lifeSpace === 'explore';
+  // Tinh thần is a place only for users who have Thông điệp mỗi ngày; anyone else is back at the pet's home.
+  const place: LifeSpace = lifeSpace === 'spirit' && !dailyAllowed ? 'home' : lifeSpace;
+  const petLook = { id: user.pet, level: user.level };
+  const sceneAlone = photoMode && room && place === 'explore';
   // The room with friends, reached from the tabs of "Học tự chọn": one object, so its screens aren't rebuilt for nothing.
   const roomTabs = useMemo(() => (freeStudy ? { onBack: () => { setStudyMode('personal'); setFreeStudy(false); setFocusStatistics(false); } } : undefined), [freeStudy]);
   const lifeContentTop = lifeTop(insets.top);
@@ -336,16 +356,19 @@ export function MainApp() {
             roomTabs={roomTabs} />
         </View>
       ) : room ? (
-        <LifeHub space={lifeSpace} onSpace={setLifeSpace} immersive={(lifeSpace === 'home' && decorating) || sceneAlone} badges={{ friends: pendingRequests }}>
-          {lifeSpace === 'home' ? (
+        <LifeHub space={place} onSpace={setLifeSpace} immersive={(place === 'home' && decorating) || sceneAlone} badges={{ friends: pendingRequests }} spaces={spacesFor(dailyAllowed)}>
+          {place === 'spirit' ? (
+            <SpiritSpace userId={user.id} pet={petLook} top={lifeContentTop} onOpenToday={() => open('dailyMessage')} onOpenMine={() => open('myMessages')}
+              onOpenDay={(day) => { setDailyEntry(day); open('dailyEntry'); }} />
+          ) : place === 'home' ? (
             <RoomTab user={user} timer={timer} leaveGuard={roomLeave} healingAllowed={lifeEligible(user)} onOpenAlbum={() => openAlbum()}
               contentTop={lifeContentTop} onDecorating={setDecorating} onOpenExplore={() => setLifeSpace('explore')}
               hatching={petHatch.phase !== 'idle'} onOpenInventory={openInventory} startJournal={startJournal} onJournalStarted={() => setStartJournal(false)} />
-          ) : lifeSpace === 'garden' ? (
+          ) : place === 'garden' ? (
             <GardenScreen key={gardenSeed ? `${gardenSeed.id}.${gardenSeed.variant}` : 'garden'} user={user} onOpenInventory={openInventory} onOpenExplore={() => setLifeSpace('explore')} initialSeed={gardenSeed}
               top={lifeContentTop} petAway={petHatch.phase !== 'idle' || dashboard?.pet_walk === 'walking'} petWalking={dashboard?.pet_walk === 'walking'} version={petReward.version}
               onRewarded={() => { void readDashboard(); }} />
-          ) : lifeSpace === 'explore' ? (
+          ) : place === 'explore' ? (
             <ExploreSpace user={user} top={lifeContentTop} bottom={0} version={petReward.version + hatchVersion} onOpenGifts={openPetGifts} onOpenInventory={openInventory}
               onOpenQuests={openDailyQuests} onOpenAdventure={() => open('adventure')} onPetSpace={onPetSpace} onPhotoMode={setPhotoMode} safeBottom={insets.bottom} />
           ) : (
@@ -367,7 +390,10 @@ export function MainApp() {
           : overlay === 'settings' ? <SettingsScreen user={user} onBack={back} onOpenProfile={() => open('profile')} onChangePassword={() => open('password')}
               onOpenNotifications={() => openTogether({ name: 'notifications' })} onOpenNotificationSettings={() => open('notificationSettings')}
               onOpenLanguage={() => open('language')} onOpenAppearance={() => open('appearance')} onOpenPrivacy={() => open('privacy')} onOpenHelp={() => open('help')} />
-          : overlay === 'notificationSettings' ? <NotificationSettingsScreen userId={user.id} onBack={back} />
+          : overlay === 'notificationSettings' ? <NotificationSettingsScreen userId={user.id} onBack={back} dailyMessage={dailyAllowed} />
+          : overlay === 'dailyMessage' && dailyAllowed ? <DailyMessageScreen userId={user.id} pet={petLook} onBack={back} />
+          : overlay === 'myMessages' && dailyAllowed ? <DailyMessageHistoryScreen userId={user.id} pet={petLook} onBack={back} onOpenDay={(day) => { setDailyEntry(day); open('dailyEntry'); }} />
+          : overlay === 'dailyEntry' && dailyAllowed && dailyEntry ? <DailyMessageScreen key={dailyEntry.date} userId={user.id} pet={petLook} entry={dailyEntry} onBack={back} />
           : overlay === 'language' ? <LanguageScreen userId={user.id} onBack={back} />
           : overlay === 'appearance' ? <AppearanceScreen userId={user.id} onBack={back} />
           : overlay === 'privacy' ? <PrivacyScreen onBack={back} />
@@ -379,7 +405,7 @@ export function MainApp() {
             : overlay === 'feed' ? <FeedScreen user={user} posts={posts} onPosts={setPosts} onPosted={loadDashboard} onBack={back} /> : <>
             {tab === 'Home' && <HomeTab user={user} dashboard={dashboard} dashboardFailed={dashboardFailed} onRetryDashboard={() => { void loadDashboard(); }} onNavigate={navigate} onOpenProfile={() => open('profile')} onOpenStreak={openStreak} onOpenDailyQuests={openDailyQuests} onOpenTaskCreate={openTaskCreate} onQuestChanged={onQuestChanged}
               petSpaceVersion={petReward.version + hatchVersion} onPetReturned={() => { void petReward.check(); }} onOpenPetGifts={openPetGifts} onOpenStudyTogether={openStudyTogether} onOpenFreeStudy={openFreeStudy} onOpenFriends={() => openFriends()} onOpenMemories={() => openAlbum()}
-              onOpenNotifications={() => openTogether({ name: 'notifications' })} onPetSpace={onPetSpace}
+              onOpenNotifications={() => openTogether({ name: 'notifications' })} onPetSpace={onPetSpace} onOpenDailyMessage={() => open('dailyMessage')}
               hatch={{ phase: petHatch.phase, level: petHatch.level, waitingReturn: petHatch.waitingReturn, onPlayed: petHatch.played }} />}
             {tab === 'Study' && <StudyTab timer={timer} petId={user.pet} petName={user.pet_name} petLevel={user.level} userId={user.id} onBack={() => { setFreeStudy(false); setFocusStatistics(false); }} onOpenGroup={() => setStudyMode('together')} showStatistics={focusStatistics} />}
             {tab === 'More' && <MoreTab user={user} onOpenProfile={() => open('profile')} onOpenStudyProfile={() => open('studyProfile')}

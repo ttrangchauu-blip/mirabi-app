@@ -7,16 +7,19 @@ import { makeStyles } from '../../ui/theme';
 import { useMotionLevel } from '../../world/budget';
 import { DURATION, EASE } from '../../world/motion';
 import { SpaceIcon } from './SpaceIcon';
-import { type LifeSpace, SPACES, SWITCHER_HEIGHT, SWITCHER_TOP } from './spaces';
+import { type LifeSpace, SPACES, spacesFor, SWITCHER_HEIGHT, SWITCHER_TOP } from './spaces';
 
-/** The four places, always in the same spot at the top. The light behind the chosen one slides over: moving between
+type Place = (typeof SPACES)[number];
+const FOUR = spacesFor(false);
+
+/** The places, always in the same spot at the top. The light behind the chosen one slides over: moving between
  * places is one continuous movement, never a page changing. `badges`: a count on a place (friend requests). */
-export function SpaceSwitcher({ space, onChange, badges }: { space: LifeSpace; onChange: (next: LifeSpace) => void; badges?: Partial<Record<LifeSpace, number>> }) {
+export function SpaceSwitcher({ space, onChange, badges, spaces = FOUR }: { space: LifeSpace; onChange: (next: LifeSpace) => void; badges?: Partial<Record<LifeSpace, number>>; /** The places this user has. */ spaces?: readonly Place[] }) {
   const s = useStyles();
   const insets = useSafeAreaInsets();
   const still = useMotionLevel() === 'still';
   const [width, setWidth] = useState(0);
-  const index = SPACES.findIndex((x) => x.id === space);
+  const index = Math.max(0, spaces.findIndex((x) => x.id === space));
   const slide = useRef(new Animated.Value(index)).current;
   useEffect(() => {
     if (still) { slide.setValue(index); return; }
@@ -24,13 +27,13 @@ export function SpaceSwitcher({ space, onChange, badges }: { space: LifeSpace; o
     run.start();
     return () => run.stop();
   }, [index, slide, still]);
-  const cell = width / SPACES.length;
+  const cell = width / spaces.length;
   const onLayout = (e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width);
   return (
     <View style={[s.bar, { top: insets.top + SWITCHER_TOP, marginLeft: insets.left + 12, marginRight: insets.right + 12 }]} accessibilityRole="tablist" accessibilityLabel="Cuộc sống Mirabi"
       onLayout={onLayout} testID="space-switcher">
-      {width ? <Animated.View pointerEvents="none" style={[s.light, { width: cell - 6, transform: [{ translateX: slide.interpolate({ inputRange: [0, SPACES.length - 1], outputRange: [3, 3 + cell * (SPACES.length - 1)] }) }] }]} /> : null}
-      {SPACES.map((x) => {
+      {width ? <Animated.View pointerEvents="none" style={[s.light, { width: cell - 6, transform: [{ translateX: slide.interpolate({ inputRange: [0, Math.max(1, spaces.length - 1)], outputRange: [3, 3 + cell * Math.max(1, spaces.length - 1)] }) }] }]} /> : null}
+      {spaces.map((x) => {
         const on = x.id === space;
         const count = badges?.[x.id] ?? 0;
         return (
@@ -53,8 +56,8 @@ export function SpaceSwitcher({ space, onChange, badges }: { space: LifeSpace; o
  * short settle (under the scene-change limit), so there is no flash of an empty screen. A place that isn't shown isn't
  * mounted: it holds no timers, loops or textures. Back from another place returns to the pet's home.
  */
-export function LifeHub({ space, onSpace, badges, immersive = false, children }: {
-  space: LifeSpace; onSpace: (next: LifeSpace) => void; badges?: Partial<Record<LifeSpace, number>>;
+export function LifeHub({ space, onSpace, badges, immersive = false, spaces = FOUR, children }: {
+  space: LifeSpace; onSpace: (next: LifeSpace) => void; badges?: Partial<Record<LifeSpace, number>>; spaces?: readonly Place[];
   /** Decorating needs the whole screen for its own header. */ immersive?: boolean; children: React.ReactNode;
 }) {
   const s = useStyles();
@@ -80,7 +83,7 @@ export function LifeHub({ space, onSpace, badges, immersive = false, children }:
         transform: [{ scale: enter.interpolate({ inputRange: [0, 1], outputRange: [1.018, 1] }) }] }]}>
         {children}
       </Animated.View>
-      {immersive ? null : <SpaceSwitcher space={space} onChange={onSpace} badges={badges} />}
+      {immersive ? null : <SpaceSwitcher space={space} onChange={onSpace} badges={badges} spaces={spaces} />}
     </View>
   );
 }
