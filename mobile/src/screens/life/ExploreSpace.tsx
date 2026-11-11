@@ -53,6 +53,7 @@ const FALLBACK = { width: 390, height: 680 };
 export function ExploreSpace({ user, top, bottom, version, onOpenGifts, onOpenInventory, onOpenQuests, onOpenAdventure, onPetSpace, onPhotoMode, safeBottom = 0 }: Props) {
   const { t } = useTheme();
   const s = useStyles();
+  const toast = useToast();
   const [space, setSpace] = useState<PetSpace | null>(null);
   const [failed, setFailed] = useState(false);
   const [size, setSize] = useState(FALLBACK);
@@ -110,13 +111,14 @@ export function ExploreSpace({ user, top, bottom, version, onOpenGifts, onOpenIn
       </View>
       <View style={[s.topRow, { top: top + 8 }, hidden]} pointerEvents="box-none">
         <Weather />
+        {/* How the scene is seen: two small buttons alike, in the corner under the bar. Both open photo mode, as before; its own
+            button brings everything back. */}
         <View style={s.topRight}>
-          <Pressable onPress={() => setPhoto(true)} style={s.fullButton} accessibilityRole="button" accessibilityLabel="Toàn màn hình để ngắm cảnh và chụp ảnh" hitSlop={6} testID="explore-photo-open">
-            <Ionicons name="scan-outline" size={21} color={t.accent} />
+          <Pressable onPress={() => setPhoto(true)} style={s.viewButton} accessibilityRole="button" accessibilityLabel="Toàn màn hình" hitSlop={2} testID="explore-photo-open">
+            <Ionicons name="scan-outline" size={20} color={t.accent} />
           </Pressable>
-          <Pressable onPress={() => setPhoto(true)} style={s.hideToggle} accessibilityRole="switch" accessibilityState={{ checked: false }} accessibilityLabel="Ẩn giao diện" hitSlop={4} testID="explore-photo-toggle">
-            <Text style={s.hideText}>Ẩn giao diện</Text>
-            <View style={s.track}><View style={s.knob} /></View>
+          <Pressable onPress={() => { setPhoto(true); toast('Đã ẩn giao diện', 'info'); }} style={s.viewButton} accessibilityRole="button" accessibilityLabel="Ẩn giao diện" hitSlop={2} testID="explore-photo-toggle">
+            <Ionicons name="eye-outline" size={20} color={t.accent} />
           </Pressable>
         </View>
       </View>
@@ -165,7 +167,8 @@ function Journey({ space, name, egg, onExpired, onOpenGifts, onOpenInventory, on
   const left = useCallback(() => (space.return_at ? Math.max(0, Math.ceil((Date.parse(space.return_at) - Date.now() - offset.current.ms) / 1000)) : space.seconds_left),
     [space.return_at, space.seconds_left]);
   const [seconds, setSeconds] = useState(left);
-  const [small, setSmall] = useState(false);
+  // Folded each time Khám phá opens, so the scene has the screen; opened by a tap anywhere on its heading.
+  const [small, setSmall] = useState(true);
   const walking = space.status === 'walking';
   useEffect(() => {
     if (!walking) return;
@@ -184,12 +187,12 @@ function Journey({ space, name, egg, onExpired, onOpenGifts, onOpenInventory, on
     try { await onOpenGifts(); } finally { setOpening(false); }
   };
   const adventure = onOpenAdventure ? (
-    <Pressable onPress={onOpenAdventure} style={s.link} accessibilityRole="button" accessibilityLabel="Phiêu lưu cuộc sống: Hoạt động thật, bản đồ phiêu lưu" testID="open-adventure" hitSlop={6}>
+    <Pressable onPress={onOpenAdventure} style={s.link} accessibilityRole="button" accessibilityLabel="Phiêu lưu cuộc sống: Hoạt động thật, bản đồ phiêu lưu" testID="open-adventure" hitSlop={8}>
       <Ionicons name="map-outline" size={15} color={t.accent} /><Text style={s.linkText}>Phiêu lưu cuộc sống</Text>
     </Pressable>
   ) : null;
   const inventory = (
-    <Pressable onPress={onOpenInventory} style={s.link} accessibilityRole="button" accessibilityLabel="Kho đồ" hitSlop={6}>
+    <Pressable onPress={onOpenInventory} style={s.link} accessibilityRole="button" accessibilityLabel="Kho đồ" hitSlop={8}>
       <Ionicons name="cube-outline" size={15} color={t.accent} /><Text style={s.linkText}>Kho đồ</Text>
     </Pressable>
   );
@@ -198,20 +201,20 @@ function Journey({ space, name, egg, onExpired, onOpenGifts, onOpenInventory, on
   if (walking) {
     const total = Math.max(1, space.walk_minutes * 60);
     const arrival = space.return_at ? new Date(space.return_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '';
-    return <WorldPanel style={s.panelBody}>
-      <View style={s.headingRow}>
-        <Text style={[s.heading, s.grow]}>{name} đang khám phá</Text>
-        <Pressable onPress={() => setSmall((was) => !was)} style={s.fold} accessibilityRole="button" accessibilityLabel={small ? 'Mở rộng thẻ' : 'Thu gọn thẻ'} hitSlop={8} testID="explore-card-fold">
-          <Ionicons name={small ? 'chevron-up' : 'chevron-down'} size={18} color={t.muted} />
-        </Pressable>
-      </View>
+    // Folded: the name, the time left with the time it comes back, and the bar. Opened: the gift's secret and the links too.
+    return <WorldPanel style={s.walkBody}>
+      <Pressable onPress={() => setSmall((was) => !was)} style={s.headingRow} accessibilityRole="button" accessibilityLabel={small ? 'Mở rộng thẻ' : 'Thu gọn thẻ'}
+        accessibilityState={{ expanded: !small }} hitSlop={{ top: 8, bottom: 4, left: 8, right: 8 }} testID="explore-card-fold">
+        <Text style={[s.walkHeading, s.grow]}>{name} đang khám phá</Text>
+        <Ionicons name={small ? 'chevron-up' : 'chevron-down'} size={18} color={t.muted} />
+      </Pressable>
       <View style={s.timeRow} accessible accessibilityLabel={`Còn ${formatRemaining(seconds)}${arrival ? `, về lúc ${arrival}` : ''}`}>
         <Ionicons name="time-outline" size={15} color={t.accent} />
-        <Text style={s.time}>{formatRemaining(seconds)}</Text>
-        {arrival ? <Text style={s.body}>Về lúc {arrival}</Text> : null}
+        <Text style={s.walkTime}>{formatRemaining(seconds)}</Text>
+        {arrival ? <Text style={s.arrival}>·  Về lúc {arrival}</Text> : null}
       </View>
+      <ProgressBar value={Math.max(0, Math.min(1, 1 - seconds / total))} thickness={4} />
       {small ? null : <>
-        <ProgressBar value={Math.max(0, Math.min(1, 1 - seconds / total))} />
         <Text style={s.body}>Quà vẫn là bí mật cho tới khi {name} về nhà.</Text>
         {links}
       </>}
@@ -252,17 +255,19 @@ const useStyles = makeStyles(({ t }) => StyleSheet.create({
   hidden: { display: 'none' },
   topRow: { position: 'absolute', left: 12, right: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   topRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  fullButton: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: t.glass },
-  hideToggle: { height: 42, borderRadius: 21, paddingLeft: 12, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: t.glass },
-  hideText: { ...typeScale.caption, color: t.ink, fontWeight: '800' },
-  track: { width: 34, height: 20, borderRadius: 10, padding: 2, backgroundColor: t.switchOff },
-  knob: { width: 16, height: 16, borderRadius: 8, backgroundColor: t.thumbOff },
+  // 40 drawn, 44 to touch (with the hit slop); a hairline edge and the faintest shadow, nothing raised.
+  viewButton: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: t.glass,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: t.glassBorder, shadowColor: '#0B1F3A', shadowOpacity: 0.08, shadowRadius: 4, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
   weather: { paddingVertical: 2, paddingHorizontal: 4 },
   dock: { position: 'absolute', left: 12, right: 12 },
   panelBody: { gap: 8, padding: 16, borderRadius: radius.lg },
   headingRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   grow: { flex: 1 },
-  fold: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
+  // The walking card, tighter than the others: about 84 points folded.
+  walkBody: { gap: 6, paddingHorizontal: 14, paddingVertical: 12, borderRadius: radius.lg },
+  walkHeading: { ...typeScale.title, color: t.ink, fontSize: 16, lineHeight: 22 },
+  walkTime: { fontSize: 17, lineHeight: 22, fontWeight: '800', color: t.accent, fontVariant: ['tabular-nums'] },
+  arrival: { ...typeScale.caption, color: t.muted, fontSize: 12, lineHeight: 16 },
   heading: { ...typeScale.title, color: t.ink, fontSize: 17, lineHeight: 22 },
   body: { ...typeScale.body, color: t.muted, fontSize: 13, lineHeight: 18 },
   timeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },

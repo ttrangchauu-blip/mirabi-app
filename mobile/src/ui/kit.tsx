@@ -78,7 +78,7 @@ export function Chip({ label, selected, onPress, icon }: { label: string; select
   );
 }
 
-export function ProgressBar({ value, color, track, animated = false }: { value: number; color?: string; track?: string; animated?: boolean }) {
+export function ProgressBar({ value, color, track, animated = false, thickness }: { value: number; color?: string; track?: string; animated?: boolean; /** Thinner than the usual 8. */ thickness?: number }) {
   const { t } = useTheme();
   const styles = useStyles();
   color = color ?? t.accent;
@@ -94,7 +94,7 @@ export function ProgressBar({ value, color, track, animated = false }: { value: 
   const fill = animated
     ? <Animated.View style={[styles.fill, { width: animatedPct.interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'] }), backgroundColor: color }]} />
     : <View style={[styles.fill, { width: `${pct}%`, backgroundColor: color }]} />;
-  return <View style={[styles.track, { backgroundColor: track }]}>{fill}</View>;
+  return <View style={[styles.track, { backgroundColor: track }, thickness ? { height: thickness } : null]}>{fill}</View>;
 }
 
 /** `theme` is a preset id from src/avatars.ts (users.avatar_theme); emoji presets replace the initial. */

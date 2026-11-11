@@ -185,17 +185,22 @@ describe('photo mode', () => {
 });
 
 describe('the card', () => {
-  it('folds to the name and the time, and opens again with the same time', async () => {
+  it('starts folded to the name, the time and the bar; its heading opens it and folds it again, with the same time', async () => {
     mockServer({ 'GET /api/pet/space': { status: 200, body: space('walking') } });
     open();
     await screen.findByText('Mây đang khám phá');
-    expect(screen.getByText('Quà vẫn là bí mật cho tới khi Mây về nhà.')).toBeTruthy();
-    fireEvent.press(screen.getByLabelText('Thu gọn thẻ'));
+    const time = screen.getByLabelText(/^Còn /).props.accessibilityLabel as string;
+    expect(time).toMatch(/về lúc/);
     expect(screen.queryByText('Quà vẫn là bí mật cho tới khi Mây về nhà.')).toBeNull();
-    expect(screen.getByLabelText(/^Còn /)).toBeTruthy();
+    expect(screen.queryByLabelText('Kho đồ')).toBeNull();
+    expect(screen.queryByTestId('open-adventure')).toBeNull();
     fireEvent.press(screen.getByLabelText('Mở rộng thẻ'));
     expect(screen.getByText('Quà vẫn là bí mật cho tới khi Mây về nhà.')).toBeTruthy();
     expect(screen.getByLabelText('Kho đồ')).toBeTruthy();
+    expect(screen.getByTestId('open-adventure')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Thu gọn thẻ'));
+    expect(screen.queryByText('Quà vẫn là bí mật cho tới khi Mây về nhà.')).toBeNull();
+    expect((screen.getByLabelText(/^Còn /).props.accessibilityLabel as string).slice(0, 8)).toBe(time.slice(0, 8));
   });
 });
 

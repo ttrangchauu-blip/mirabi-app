@@ -549,11 +549,14 @@ describe('the exploration', () => {
 
   it('Phiêu lưu cuộc sống is there for those aged 16 and over only', async () => {
     mockServer({ 'GET /api/pet/space': { status: 200, body: space('walking') } });
+    // The links are in the card once it is opened.
     const view = open();
-    expect(await screen.findByTestId('open-adventure')).toBeTruthy();
+    fireEvent.press(await screen.findByLabelText('Mở rộng thẻ'));
+    expect(screen.getByTestId('open-adventure')).toBeTruthy();
     view.unmount();
     open({ user: { ...USER, age: 15, level: 2 } as any });
-    await screen.findByText('Aqua đang khám phá');
+    fireEvent.press(await screen.findByLabelText('Mở rộng thẻ'));
+    expect(screen.getByLabelText('Kho đồ')).toBeTruthy();
     expect(screen.queryByTestId('open-adventure')).toBeNull();
   });
 
