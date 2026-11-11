@@ -47,11 +47,15 @@ function layoutOf(height: number, land = Math.round(height * LAND_SHARE), below 
 /** Khám phá, on the whole screen: the land as wide against the screen as the card shows it (a little nearer), never so
  * big that its pictures go soft, and the pet's feet `above` points over the bottom edge, clear of the card there. */
 const FULL_LAND = { share: 0.6, min: 200, max: 320 };
+/** The camera on the whole screen, a little further back than that: the whole land, the pet with it, is drawn at this share,
+ * so more of the hills goes across the screen and more sky over them, and the pet walks further off. Nothing is stretched. */
+const FULL_CAMERA = 0.7;
 /** The pet against the land: the card's 76 points on its land of about 150. */
 const PET_SHARE = 0.5;
 function fullLayout(width: number, height: number, above: number) {
+  const framed = Math.min(FULL_LAND.max, Math.max(FULL_LAND.min, width * FULL_LAND.share)) * FULL_CAMERA;
   // Never so small that the meadow's picture runs out before the bottom edge.
-  const land = Math.round(Math.max(Math.ceil(above / (GROUND_ROWS + 1 - AT.feet)), Math.min(FULL_LAND.max, Math.max(FULL_LAND.min, width * FULL_LAND.share))));
+  const land = Math.round(Math.max(Math.ceil(above / (GROUND_ROWS + 1 - AT.feet)), framed));
   return layoutOf(height, land, Math.max(0, above - land * (1 - AT.feet)));
 }
 type Layout = ReturnType<typeof layoutOf>;
