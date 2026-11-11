@@ -5,6 +5,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import App from '../App';
 import { setSession } from '../src/api/client';
+import { placedBox } from '../src/room/art';
+import { moveItem } from '../src/room/rules';
+import { HOME_DRAWING } from '../src/screens/room/HomeRoomArt';
 import { mockServer, networkDown, tokens, USER } from '../test/mockServer';
 
 const store: Map<string, string> = (SecureStore as any).__store;
@@ -40,6 +43,36 @@ async function openRoom() {
   render(<App />);
   await screen.findByText(HOME_GREETING, {}, { timeout: 5000 });
   fireEvent.press(screen.getByRole('tab', { name: 'Cuộc sống' }));
+}
+/** The decorating camera as drawn: how far it moved the room and its zoom. */
+function cameraOf() {
+  const transform = StyleSheet.flatten(screen.getByTestId('room-camera').props.style).transform as Record<string, number>[];
+  const get = (key: string) => transform.find((entry) => key in entry)![key];
+  return { x: get('translateX'), y: get('translateY'), z: get('scale') };
+}
+const zoomOf = () => cameraOf().z;
+/** A one-finger drag on the decorating layer from where a canvas point is shown on the screen, by (dx, dy) screen points. */
+function dragOnScreen(from: { x: number; y: number }, dx: number, dy: number) {
+  const canvas = StyleSheet.flatten(screen.getByTestId('room-canvas').props.style);
+  const k = canvas.width / 420, c = cameraOf();
+  const sx = c.x + c.z * (canvas.left + from.x * k), sy = c.y + c.z * (canvas.top + from.y * k);
+  const layer = screen.getByTestId('room-edit-layer');
+  let time = 1, prev = { x: sx, y: sy };
+  const event = (x: number, y: number) => {
+    time += 16;
+    const touch = { touchActive: true, startPageX: sx, startPageY: sy, startTimeStamp: 1, currentPageX: x, currentPageY: y,
+      currentTimeStamp: time, previousPageX: prev.x, previousPageY: prev.y, previousTimeStamp: time - 16 };
+    prev = { x, y };
+    return { nativeEvent: { locationX: x, locationY: y, pageX: x, pageY: y, touches: [{}], changedTouches: [{}], timestamp: time },
+      touchHistory: { numberActiveTouches: 1, indexOfSingleActiveTouch: 0, mostRecentTimeStamp: time, touchBank: [touch] } };
+  };
+  act(() => { layer.props.onResponderGrant(event(sx, sy)); });
+  if (dx || dy) {
+    act(() => { layer.props.onResponderMove(event(sx + dx / 2, sy + dy / 2)); });
+    act(() => { layer.props.onResponderMove(event(sx + dx, sy + dy)); });
+  }
+  act(() => { layer.props.onResponderRelease(event(sx + dx, sy + dy)); });
+  return k;
 }
 /** "Cài đặt" -> one of its rows ("Trang trí phòng" by default). */
 async function fromSettings(row = 'Trang trí phòng') {
@@ -236,16 +269,21 @@ describe('personal room', () => {
     fireEvent(grip, 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
     expect(grip.props.accessibilityLabel).toBe('Mở rộng bảng trang trí');
     expect(camera()).toEqual(view);
-    // Zooming in draws the room larger (the items with it); the zoom's middle puts it back to its own camera.
-    fireEvent.press(screen.getByRole('button', { name: 'Phóng to' }));
-    expect(camera().width).toBeCloseTo((view.width as number) * 1.25);
-    fireEvent.press(screen.getByRole('button', { name: /Thu phóng 125%/ }));
+    // Decorating opens at 100%. Zooming scales the whole room as one, its layout never changes; the zoom's middle puts
+    // it back to its own camera.
+    expect(zoomOf()).toBe(1);
     expect(camera()).toEqual(view);
+    fireEvent.press(screen.getByRole('button', { name: 'Phóng to' }));
+    expect(zoomOf()).toBe(1.25);
+    expect(camera()).toEqual(view);
+    fireEvent.press(screen.getByRole('button', { name: /Thu phóng 125%/ }));
+    expect(zoomOf()).toBe(1);
     // Zooming out below the room's own size, and back.
     fireEvent.press(screen.getByRole('button', { name: 'Thu nhỏ' }));
-    expect(camera().width).toBeCloseTo((view.width as number) * 0.75);
-    fireEvent.press(screen.getByRole('button', { name: 'Phóng to' }));
+    expect(zoomOf()).toBe(0.75);
     expect(camera()).toEqual(view);
+    fireEvent.press(screen.getByRole('button', { name: 'Phóng to' }));
+    expect(zoomOf()).toBe(1);
     fireEvent.press(screen.getByRole('radio', { name: 'Màu Trắng kem' }));
     fireEvent.press(screen.getByRole('button', { name: 'Lật' }));
     fireEvent(screen.getByLabelText(/Đang chọn Bàn học/), 'accessibilityAction', { nativeEvent: { actionName: 'moveRight' } });
@@ -283,6 +321,47 @@ describe('personal room', () => {
     expect(screen.getByRole('button', { name: 'Thảm bầu dục, trải sàn, Trong kho' })).toBeTruthy();
     fireEvent.press(screen.getByRole('button', { name: 'Hủy' }));  // nothing changed: no question
     expect(await screen.findByRole('button', { name: 'Cài đặt' })).toBeTruthy();
+  });
+
+  it.each([0.5, 1, 1.5])('a desk dragged at %p is saved where it was dropped, and the reopened room has it there', async (level) => {
+    let saved = room();
+    const server = mockServer({
+      'GET /api/auth/me': { status: 200, body: USER },
+      'GET /api/personal-room': () => ({ status: 200, body: saved }),
+      'PUT /api/personal-room': (req) => {
+        saved = room({}, { version: 2, layout: { wall: req.body.wall_id, floor: req.body.floor_id, items: req.body.items } });
+        return { status: 200, body: { room: saved.room } };
+      },
+    });
+    await openRoom();
+    await screen.findByTestId('room-header');
+    await fromSettings();
+    await screen.findByTestId('decorate-panel');
+    for (let i = 0; i < 8 && zoomOf() !== level; i++) fireEvent.press(screen.getByRole('button', { name: zoomOf() < level ? 'Phóng to' : 'Thu nhỏ' }));
+    expect(zoomOf()).toBe(level);
+    // 30 points to the right on the screen, wherever the zoom: fewer canvas units zoomed in, more zoomed out.
+    const k = dragOnScreen({ x: 96, y: 467 - 40 }, 30, 0);
+    expect(screen.getByLabelText(/Đang chọn Bàn học/)).toBeTruthy();
+    const expected = moveItem(LAYOUT, 'desk', 96 + 30 / (k * level), 467, 'personal').layout.items.find((p) => p.item === 'desk')!;
+    expect(expected.x).not.toBe(96);
+    fireEvent.press(screen.getByRole('button', { name: 'Lưu' }));
+    expect(await screen.findByText('Đã lưu phòng!')).toBeTruthy();
+    const body = server.callsTo('PUT /api/personal-room')[0].body;
+    // Canvas units, as every room is saved: the zoom is never in them.
+    expect(body.items.find((p: any) => p.item === 'desk')).toMatchObject({ x: expected.x, y: expected.y });
+
+    // Reopened at 100%, the desk is where it was dropped: a tap just inside its new right edge (which the
+    // desk where it was never covered) picks it.
+    screen.unmount();
+    await openRoom();
+    await screen.findByTestId('room-header');
+    await fromSettings();
+    await screen.findByTestId('decorate-panel');
+    expect(zoomOf()).toBe(1);
+    const desk = placedBox(expected, HOME_DRAWING.shape)!, before = placedBox(at('desk', 'oak', 96, 467), HOME_DRAWING.shape)!;
+    expect(desk[2] - 4).toBeGreaterThan(before[2]);
+    dragOnScreen({ x: desk[2] - 4, y: (desk[1] + desk[3]) / 2 }, 0, 0);
+    expect(screen.getByLabelText(/Đang chọn Bàn học/)).toBeTruthy();
   });
 
   it('shows the pet away on its walk with its return time, and never touches the walk', async () => {

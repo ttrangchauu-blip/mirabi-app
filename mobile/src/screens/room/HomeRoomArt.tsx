@@ -153,7 +153,29 @@ const WallAbove = memo(function WallAbove({ id, top }: { id: string; top: number
   ))}</>;
 });
 
-const Backdrop = memo(function Backdrop({ layout, view, cutaway = false }: { layout: Layout; view?: ViewBox; cutaway?: boolean }) {
+/** The room's own extent on the canvas, from its wall's cap to under its floor's slab and across both side walls (measured
+ * on the wall and floor pictures): what decorating draws, and shows whole when zoomed out. */
+export const HOME_STAGE: ViewBox = [-46, 134, 466, 828];
+/** Past its side walls, at the height of the wainscot (373 to 419), the wall pictures keep a thin outline of panels
+ * that are not there (the mask's edge). The wall is drawn in three bands, the middle one only as wide as the room's
+ * walls (-27 to 447 there); the bands overlap by a unit, so no seam shows between them. */
+const WAINSCOT = { top: 371, bottom: 421, left: -31, right: 451 };
+
+/** The wall's picture, without what its mask left past the room's sides. */
+function WallPlate({ wall }: { wall: Picture }) {
+  const [bx, by, bw, bh] = wall.box;
+  const band = (x0: number, y0: number, x1: number, y1: number) => (
+    <View key={y0} style={[place([x0, y0, x1 - x0, y1 - y0]), s.clip]}>
+      <Image source={wall.source} fadeDuration={0} resizeMode="stretch" accessibilityIgnoresInvertColors
+        style={{ position: 'absolute', left: `${((bx - x0) / (x1 - x0)) * 100}%`, top: `${((by - y0) / (y1 - y0)) * 100}%`,
+          width: `${(bw / (x1 - x0)) * 100}%`, height: `${(bh / (y1 - y0)) * 100}%` }} />
+    </View>
+  );
+  return <>{[band(bx, by, bx + bw, WAINSCOT.top + 1), band(WAINSCOT.left, WAINSCOT.top, WAINSCOT.right, WAINSCOT.bottom), band(bx, WAINSCOT.bottom - 1, bx + bw, by + bh)]}</>;
+}
+
+const Backdrop = memo(function Backdrop({ layout, view, cutaway = false, bounded = false }: { layout: Layout; view?: ViewBox; cutaway?: boolean;
+  /** Decorating: the room alone, the editor's background around it (nothing painted outside the room). */ bounded?: boolean }) {
   const wall = HOME_WALLS[layout.wall] ?? HOME_WALLS.wall_cream;
   const floor = HOME_FLOORS[layout.floor] ?? HOME_FLOORS.floor_wood_honey;
   const [x0, y0, x1, y1] = view ?? [0, 0, CW, CH];
@@ -161,11 +183,11 @@ const Backdrop = memo(function Backdrop({ layout, view, cutaway = false }: { lay
   const light = useMemo(() => windowLight(layout), [layout]);
   return (
     <View style={s.fill} pointerEvents="none" testID="home-room-plates">
-      <LinearGradient colors={AROUND} style={s.fill} />
+      {bounded ? null : <LinearGradient colors={AROUND} style={s.fill} />}
       {/* The canvas inside the part of the room shown. */}
       <View style={{ position: 'absolute', left: `${(-x0 / vw) * 100}%`, top: `${(-y0 / vh) * 100}%`, width: `${(CW / vw) * 100}%`, height: `${(CH / vh) * 100}%` }}>
-        <Plate source={wall.source} box={wall.box} />
-        {cutaway ? null : <WallAbove id={layout.wall} top={y0} />}
+        <WallPlate wall={wall} />
+        {cutaway || bounded ? null : <WallAbove id={layout.wall} top={y0} />}
         <Plate source={floor.source} box={floor.box} />
         {light ? <View style={s.fill}><SvgXml xml={light} width="100%" height="100%" /></View> : null}
         <Items items={layout.items} />
@@ -199,7 +221,8 @@ export const ItemThumb = memo(function ItemThumb({ id, variant, fallback }: { id
 });
 
 export const HOME_DRAWING: RoomDrawing = {
-  room: (layout, view) => <Backdrop layout={layout} view={view} />,
+  room: (layout, view, bounded) => <Backdrop layout={layout} view={view} bounded={bounded} />,
+  stage: HOME_STAGE,
   // A thing with a picture is picked up wherever it is drawn (its shadow aside); one still drawn from the catalog, by that drawing.
   shape: (p) => (plateOf(p) ? HOME_HITS[p.item] : undefined),
   items: (items) => <Items items={items} />,
@@ -207,7 +230,7 @@ export const HOME_DRAWING: RoomDrawing = {
   seatLift: { study: 0, still: 0 },
 };
 /** Photo mode: the room goes on past its edges, so nothing may end there; it is seen whole, as a stage, from its wall's cap to under its floor. */
-export const HOME_PHOTO_DRAWING: RoomDrawing = { ...HOME_DRAWING, room: (layout, view) => <Backdrop layout={layout} view={view} cutaway />, edgeless: true };
+export const HOME_PHOTO_DRAWING: RoomDrawing = { ...HOME_DRAWING, room: (layout, view, bounded) => <Backdrop layout={layout} view={view} cutaway bounded={bounded} />, edgeless: true };
 
 const s = StyleSheet.create({
   fill: { ...StyleSheet.absoluteFillObject },

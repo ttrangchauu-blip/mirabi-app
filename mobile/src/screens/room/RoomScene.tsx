@@ -6,7 +6,7 @@ import { PetArt } from '../../components/PetArt';
 import { Text } from '../../components/Typography';
 import { useReduceMotion } from '../../components/useReduceMotion';
 import { hasSprite, WALK_CYCLE_MS } from '../../petSprites';
-import { frontSvg, geometry, GUEST_SPOT, homeOf, itemArt, itemAt, itemsInFront, keyOf, liftedSvg, petSpot, placedBox, roomSvg, roomView, seatCover, type Shape, Spot } from '../../room/art';
+import { type Box, frontSvg, geometry, GUEST_SPOT, homeOf, itemArt, itemAt, itemsInFront, keyOf, liftedSvg, petSpot, placedBox, roomSvg, roomView, seatCover, type Shape, Spot } from '../../room/art';
 import type { PetAction } from '../../room/prefs';
 import { PROBLEM_TEXT, ridersOf, type Change, type Problem } from '../../room/rules';
 import type { Layout, Placement, Pose, RoomKind, RoomPet } from '../../room/types';
@@ -22,7 +22,13 @@ const FALLBACK = { width: 320, height: 676 };
 
 /** Draws a room some other way than its catalog drawing (the focus room's rendered pictures). Everything else about the room, its pet and decorating stays as it is. */
 export type RoomDrawing = {
-  /** The room with these things in it, filling the part of the room shown (`view`, canvas units; the canvas when not given). */ room: (layout: Layout, view?: [number, number, number, number]) => React.ReactNode;
+  /** The room with these things in it, filling the part of the room shown (`view`, canvas units; the canvas when not given).
+   * `bounded` (decorating): the room alone, nothing carried on past its own edges to fill a screen and nothing painted
+   * around it, so the editor's background shows there. */
+  room: (layout: Layout, view?: Box, bounded?: boolean) => React.ReactNode;
+  /** The room's own extent on its canvas (canvas units): what decorating draws, and frames when zoomed out. The canvas
+   * when not given (below its `top` for a room with a bleed). */
+  stage?: Box;
   /** These things alone, on the canvas. */ items: (items: Placement[]) => React.ReactNode;
   /** What goes over the pet at its seat. */ cover: (layout: Layout, pose: Pose) => React.ReactNode;
   /** No rounded corners: it goes on past its edges (photo mode). */ edgeless?: boolean;
@@ -80,7 +86,9 @@ type Props = {
   /** Decorating with its header and panel drawn over the room: the points they cover at the top and the bottom. The
    * camera starts as the one outside decorating (same scale, same place); the room slides up or down (a drag on an
    * empty spot, or by itself to show the selected item) to reach what is under them. Item positions never change.
-   * Decorating, the room can also be zoomed in (see `ZoomControls`); it is back to its own camera afterwards. */
+   * Decorating, the room can also be zoomed in and out (see `ZoomControls`, `cameraAxis`): the whole room is scaled as
+   * one, around the middle of what is in view, and zoomed out it stays in the middle of the screen between them. It is
+   * back to its own camera afterwards. */
   chrome?: { top: number; bottom: number };
   /** The owner's room, pet on its rug: a tap on free floor walks it there. Never for visitors. */
   walkable?: boolean;
@@ -101,12 +109,33 @@ const TAP_SLOP = 8; // a touch that moves more than this (screen points) is a dr
 const MIN_TARGET = 40;
 /** Decorating zoom, around the room's own camera (1): the buttons go from level to level, two fingers anywhere between
  * the first and the last. */
-const ZOOM_LEVELS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
+export const ZOOM_LEVELS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
 const MIN_ZOOM = ZOOM_LEVELS[0];
 const MAX_ZOOM = ZOOM_LEVELS[ZOOM_LEVELS.length - 1];
 const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
 const zoomIn = (z: number) => ZOOM_LEVELS.find((level) => level > z + 0.01) ?? MAX_ZOOM;
 const zoomOut = (z: number) => [...ZOOM_LEVELS].reverse().find((level) => level < z - 0.01) ?? MIN_ZOOM;
+/** "Xem trọn căn phòng" leaves this much (points) between the room and the header, the panel and the sides. */
+const FIT_MARGIN = 12;
+
+/**
+ * Where decorating's camera may be along one axis: how far (screen points, right or down positive) the room is moved,
+ * given the ends [a, b] of its stage unzoomed (points, from the room's top left), the band [lo, hi] of the screen it is
+ * seen in (between the header and the panel) and the zoom `z` (the room is scaled from its top left). Zoomed out
+ * enough to fit, the stage is in the middle of the band. Otherwise either end can be brought to the band, and so can the
+ * place zooming in or out from the room's own camera (0 at 1) keeps it: decorating starts where the room was, and a
+ * pinch never jumps (between the zoom where it fits and 1, that place goes over to the middle).
+ */
+export function cameraAxis(a: number, b: number, lo: number, hi: number, z: number): [number, number] {
+  const mid = (lo + hi) / 2;
+  const centred = mid - ((a + b) / 2) * z;
+  const fitsBelow = (hi - lo) / Math.max(b - a, 1);
+  if (z < 1 && z <= fitsBelow) return [centred, centred];
+  const near = hi - b * z, far = lo - a * z;
+  const home = mid * (1 - z);
+  const keep = z >= 1 || fitsBelow >= 1 ? home : centred + (home - centred) * ((z - fitsBelow) / (1 - fitsBelow));
+  return [Math.min(near, far, keep), Math.max(near, far, keep)];
+}
 
 /** Walks the pet along a path at a steady speed, from wherever it is; `at` is null while it stands on its spot. */
 function useWalker(layout: Layout, home: Spot, enabled: boolean) {
@@ -195,23 +224,38 @@ export const RoomScene = memo(function RoomScene({ layout, drawing, seatIdle = f
   const { k, view } = roomView(kind, space.width, space.height, safeTop, safeBottom);
   const width = (view[2] - view[0]) * k;
   const height = (view[3] - view[1]) * k;
-  const viewKey = view.map((v) => Math.round(v * 10)).join(' ');
-  // Decorating zoom: everything on the canvas is drawn at `kz` points a canvas unit (the drawing grows with it); the
-  // room is then panned in both directions. Never outside decorating.
-  const [zoom, setZoom] = useState(1);
+  // What is drawn: outside decorating, the part of the room shown (with the wall and floor carried on to fill the
+  // screen); decorating, the room itself, whole and nothing more, so zoomed out it is seen as the room it is, with the
+  // editor's background around it.
+  const stage: Box = drawing?.stage ?? (geo.bleed ? [0, geo.top, CANVAS.width, CANVAS.height] : [0, 0, CANVAS.width, CANVAS.height]);
+  const drawn: Box = editor ? stage : view;
+  // The stage unzoomed (points from the room's top left), and the band of the screen it is seen in while decorating.
+  const top = chrome?.top ?? 0, under = chrome?.bottom ?? 0;
+  const stageX: [number, number] = [(stage[0] - view[0]) * k, (stage[2] - view[0]) * k];
+  const stageY: [number, number] = [(stage[1] - view[1]) * k, (stage[3] - view[1]) * k];
+  // "Xem trọn căn phòng": the zoom at which the whole stage fits between the header, the panel and the sides (from the
+  // space and the stage, never a number for a phone).
+  const fitZoom = clampZoom(Math.min((width - 2 * FIT_MARGIN) / (stageX[1] - stageX[0]), (height - under - top - 2 * FIT_MARGIN) / (stageY[1] - stageY[0])));
+  // Decorating zoom is the camera's alone: the room (its drawing, its canvas and everything placed on it) is laid out
+  // once at `k` points a canvas unit, and the camera scales and moves all of it together (see `room-camera`). Nothing
+  // in the room, and no position, depends on the zoom. Never outside decorating. Decorating opens at 100%, the room
+  // where it was outside decorating (the user asked for this on 2026-11-11), until the buttons or two fingers set one.
+  const [chosenZoom, setZoom] = useState<number | null>(null);
+  const zoom = chosenZoom ?? 1;
   const zoomNow = useRef(zoom);
   zoomNow.current = zoom;
   const z = editor ? zoom : 1;
-  const kz = k * z;
-  useEffect(() => { if (!editor) { setZoom(1); zoomNow.current = 1; } }, [!!editor]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!editor) setZoom(null); }, [!!editor]); // eslint-disable-line react-hooks/exhaustive-deps
+  const drawnKey = drawn.map((v) => Math.round(v * 10)).join(' ');
   const room = useMemo(() => (lifted ? { ...layout, items: layout.items.filter((p) => !lifted.includes(keyOf(p))) } : layout), [layout, lifted]);
-  const svg = useMemo(() => (drawing ? '' : roomSvg(room, kind, view)), [room, kind, viewKey, !drawing]); // eslint-disable-line react-hooks/exhaustive-deps
+  const svg = useMemo(() => (drawing ? '' : roomSvg(room, kind, drawn)), [room, kind, drawnKey, !drawing]); // eslint-disable-line react-hooks/exhaustive-deps
   const liftedItems = useMemo(() => (lifted ? layout.items.filter((p) => lifted.includes(keyOf(p))) : null), [layout, lifted]);
   const ghost = useMemo(() => (liftedItems && !drawing ? liftedSvg(liftedItems, kind) : null), [liftedItems, kind, !drawing]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The canvas inside the space, and the part of it on screen between the header and the menu bar (in its own points),
-  // for what is placed over the pet.
-  const canvasStyle = { left: -view[0] * kz, top: -view[1] * kz, width: CANVAS.width * kz, height: CANVAS.height * kz };
-  const bounds = { top: view[1] * kz + Math.max(safeTop, menuTop), bottom: view[1] * kz + height - safeBottom };
+  // The drawing and the canvas inside the space, unzoomed; the part of the canvas on screen between the header and the
+  // menu bar (in its own points), for what is placed over the pet.
+  const pictureStyle = { left: (drawn[0] - view[0]) * k, top: (drawn[1] - view[1]) * k, width: (drawn[2] - drawn[0]) * k, height: (drawn[3] - drawn[1]) * k };
+  const canvasStyle = { left: -view[0] * k, top: -view[1] * k, width: CANVAS.width * k, height: CANVAS.height * k };
+  const bounds = { top: view[1] * k + Math.max(safeTop, menuTop), bottom: view[1] * k + height - safeBottom };
   const selected = editor?.selected ? layout.items.find((p) => keyOf(p) === editor.selected) : undefined;
   const frame = selected ? placedBox(selected, drawing?.shape) : null;
   const home = petSpot(layout, pose, kind);
@@ -237,58 +281,49 @@ export const RoomScene = memo(function RoomScene({ layout, drawing, seatIdle = f
   const frontKey = front.map((p) => `${keyOf(p)}:${p.x}:${p.y}`).join('|');
   const overlay = useMemo(() => (drawing ? null : frontSvg(front, kind)), [frontKey, kind, !drawing]); // eslint-disable-line react-hooks/exhaustive-deps
   const menuOpen = !!petMenu && !editor && (!away || !!awayMarker);
-  // Decorating under a header and a panel: how far the room may slide (points, up positive) so that the top of its
-  // content clears the header and the bottom of the canvas clears the panel; zoomed in, as far as the drawing goes, and
-  // sideways (left positive) across its width. Zoomed out, the drawing is centred (between the header and the panel
-  // when it fits there).
-  const slide = useRef(new Animated.Value(0)).current;
-  const slid = useRef(0);
-  const slideX = useRef(new Animated.Value(0)).current;
-  const slidX = useRef(0);
-  const top = chrome?.top ?? 0, under = chrome?.bottom ?? 0;
-  const band = height - under - top;
-  const fits = z < 1 && height * z <= band;
-  const centredX = -(width * (1 - Math.min(z, 1))) / 2;
-  const limits = !editor ? { min: 0, max: 0, minX: 0, maxX: 0 }
-    : fits ? { min: -(top + (band - height * z) / 2), max: -(top + (band - height * z) / 2), minX: centredX, maxX: centredX }
-    : { min: Math.min(0, (geo.top - view[1]) * kz - top),
-      max: Math.max(0, (chrome ? (CANVAS.height - view[1]) * kz : 0) - (height - under), height * (z - 1)),
-      minX: z < 1 ? centredX : 0, maxX: z < 1 ? centredX : width * (z - 1) };
-  const slideTo = useCallback((p: number, animated = false, px = slidX.current) => {
-    const next = Math.min(limits.max, Math.max(limits.min, p));
-    const nextX = Math.min(limits.maxX, Math.max(limits.minX, px));
-    slid.current = next;
-    slidX.current = nextX;
+  // Decorating's camera, under a header and a panel drawn over the room: the room scaled by the zoom from its top left,
+  // then moved by `cam` (screen points, right and down positive). Where it may be is `cameraAxis`, for the stage in the
+  // band between the header and the panel. A screen point (sx, sy) is the canvas point
+  // ((sx - cam.x) / (k * z) + view[0], (sy - cam.y) / (k * z) + view[1]).
+  const camX = useRef(new Animated.Value(0)).current;
+  const camY = useRef(new Animated.Value(0)).current;
+  const cam = useRef({ x: 0, y: 0 });
+  const [minX, maxX] = editor ? cameraAxis(stageX[0], stageX[1], 0, width, z) : [0, 0];
+  const [minY, maxY] = editor ? cameraAxis(stageY[0], stageY[1], top, height - under, z) : [0, 0];
+  const moveCamera = useCallback((x: number, y: number, animated = false) => {
+    const next = { x: Math.min(maxX, Math.max(minX, x)), y: Math.min(maxY, Math.max(minY, y)) };
+    cam.current = next;
     if (animated) {
       Animated.parallel([
-        Animated.timing(slide, { toValue: -next, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-        Animated.timing(slideX, { toValue: -nextX, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+        Animated.timing(camX, { toValue: next.x, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+        Animated.timing(camY, { toValue: next.y, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
       ]).start();
-    } else { slide.setValue(-next); slideX.setValue(-nextX); }
-  }, [limits.min, limits.max, limits.minX, limits.maxX, slide, slideX]);
-  useEffect(() => { if (editor) slideTo(slid.current); else slideTo(0, false, 0); }, [!!editor, slideTo]); // eslint-disable-line react-hooks/exhaustive-deps
+    } else { camX.setValue(next.x); camY.setValue(next.y); }
+  }, [minX, maxX, minY, maxY, camX, camY]);
+  // Kept where it may be whenever that changes (a new zoom, the space, leaving decorating), before the frame shows.
+  useLayoutEffect(() => { moveCamera(cam.current.x, cam.current.y); }, [moveCamera]);
   /** Zooms keeping the middle of what is in view (between the header and the panel) where it is. */
   const zoomTo = useCallback((next: number) => {
     const was = zoomNow.current, to = clampZoom(next);
-    if (to === was) return;
-    const r = to / was, cy = (top + height - under) / 2, cx = width / 2;
-    slid.current = (slid.current + cy) * r - cy;
-    slidX.current = (slidX.current + cx) * r - cx;
+    if (Math.abs(to - was) < 1e-4) return;
+    const r = to / was, cx = width / 2, cy = (top + height - under) / 2;
+    cam.current = { x: cx - (cx - cam.current.x) * r, y: cy - (cy - cam.current.y) * r };
     zoomNow.current = to;
     setZoom(to);
   }, [top, under, height, width]);
   // The selected item (just added, or picked) is brought out from under the header or the panel, and into view.
   useEffect(() => {
     if (!editor || !frame) return;
-    const itemTop = (frame[1] - view[1]) * kz, itemBottom = (frame[3] - view[1]) * kz;
-    const itemLeft = (frame[0] - view[0]) * kz, itemRight = (frame[2] - view[0]) * kz;
+    const zk = k * z, { x, y } = cam.current;
+    const itemTop = y + (frame[1] - view[1]) * zk, itemBottom = y + (frame[3] - view[1]) * zk;
+    const itemLeft = x + (frame[0] - view[0]) * zk, itemRight = x + (frame[2] - view[0]) * zk;
     const low = top + 8, high = height - under - 8;
-    let p = slid.current, px = slidX.current;
-    if (itemBottom - p > high) p = itemBottom - high;
-    if (itemTop - p < low) p = itemTop - low;
-    if (itemRight - px > width - 8) px = itemRight - width + 8;
-    if (itemLeft - px < 8) px = itemLeft - 8;
-    if (p !== slid.current || px !== slidX.current) slideTo(p, true, px);
+    let dy = 0, dx = 0;
+    if (itemBottom > high) dy = high - itemBottom;
+    if (itemTop + dy < low) dy = low - itemTop;
+    if (itemRight > width - 8) dx = width - 8 - itemRight;
+    if (itemLeft + dx < 8) dx = 8 - itemLeft;
+    if (dx || dy) moveCamera(x + dx, y + dy, true);
   }, [editor?.selected]); // eslint-disable-line react-hooks/exhaustive-deps
   const { halt } = walker;
   useEffect(() => { if (menuOpen) halt(); }, [menuOpen, halt]);
@@ -307,24 +342,26 @@ export const RoomScene = memo(function RoomScene({ layout, drawing, seatIdle = f
 
   return (
     <View style={[s.fill, bounded && s.fillBounded]} onLayout={onLayout}>
-      <View style={[s.scene, (fullScreen || drawing?.edgeless) && !bounded && s.sceneScreen, bounded && s.sceneBounded, { width, height }]} testID="room-scene">
-        <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateY: slide }, { translateX: slideX }] }]} pointerEvents="box-none"
-          testID="room-camera">
-        <View style={[s.picture, { width: width * z, height: height * z }]} pointerEvents="none" accessible accessibilityRole="image"
-          accessibilityLabel={description}>
-          {drawing ? drawing.room(room, view) : <Picture xml={svg} />}
+      <View style={[s.scene, (fullScreen || drawing?.edgeless) && !bounded && s.sceneScreen, bounded && s.sceneBounded, editor && s.sceneEditing, { width, height }]}
+        testID="room-scene">
+        {/* The room as one scene: everything in it is laid out unzoomed, and only this view scales and moves it. */}
+        <Animated.View style={[StyleSheet.absoluteFill, { transformOrigin: [0, 0, 0], transform: [{ translateX: camX }, { translateY: camY }, { scale: z }] }]}
+          pointerEvents="box-none" testID="room-camera">
+        <View style={[s.picture, pictureStyle, editor && s.pictureEditing]} pointerEvents="none" accessible accessibilityRole="image"
+          accessibilityLabel={description} testID="room-picture">
+          {drawing ? drawing.room(room, drawn, !!editor) : <Picture xml={svg} />}
         </View>
         <View style={[s.canvas, canvasStyle]} pointerEvents="box-none" testID="room-canvas">
-          {underlay && !editor ? underlay(kz) : null}
+          {underlay && !editor ? underlay(k) : null}
           {canWalk || (walkable && kind === 'personal' && !editor) ? <FloorTaps k={k} onTap={onFloorTap} testID={canWalk ? 'room-floor' : 'room-items'} /> : null}
           {canWalk && effects && walker.target ? <TargetMark key={walker.target.key} at={walker.target.at} k={k} /> : null}
-          {away ? null : <ScenePet pet={pet} spot={spot} k={kz} pose={pose} resting={resting} seatIdle={seatIdle} celebrate={editor ? 0 : celebrate} onPress={editor ? undefined : onPetPress} label={petLabel}
+          {away ? null : <ScenePet pet={pet} spot={spot} k={k} pose={pose} resting={resting} seatIdle={seatIdle} celebrate={editor ? 0 : celebrate} onPress={editor ? undefined : onPetPress} label={petLabel}
             reaction={editor ? null : reaction} effects={effects} moving={walker.moving} facing={walker.facing} phase={walker.phase}
             hearts={editor || !effects ? undefined : hearts} canvasWidth={CANVAS.width} minTop={bounds.top} />}
           {cover && !away ? <View style={StyleSheet.absoluteFill} pointerEvents="none" testID="room-seat-cover">{drawing ? drawing.cover(layout, pose) : <Picture xml={cover.svg} />}</View> : null}
           {(drawing ? front.length > 0 : overlay) && !away ? <View style={StyleSheet.absoluteFill} pointerEvents="none" testID="room-front">{drawing ? drawing.items(front) : <Picture xml={overlay!} />}</View> : null}
-          {guest ? <ScenePet pet={guest} spot={GUEST_SPOT} k={kz} pose="rug" guest /> : null}
-          {poke && (pokeSvg || drawing) && !editor && effects ? <Bounce key={poke.key} x={poke.item.x * kz} y={poke.item.y * kz} onDone={() => setPoke(null)}>
+          {guest ? <ScenePet pet={guest} spot={GUEST_SPOT} k={k} pose="rug" guest /> : null}
+          {poke && (pokeSvg || drawing) && !editor && effects ? <Bounce key={poke.key} x={poke.item.x * k} y={poke.item.y * k} onDone={() => setPoke(null)}>
             {drawing ? drawing.items([poke.item]) : <Picture xml={pokeSvg!} />}
           </Bounce> : null}
           {ghost || (drawing && liftedItems) ? (
@@ -332,15 +369,17 @@ export const RoomScene = memo(function RoomScene({ layout, drawing, seatIdle = f
               {drawing ? drawing.items(liftedItems!) : <Picture xml={ghost!} />}
             </Animated.View>
           ) : null}
-          {editor ? <EditLayer layout={layout} k={kz} shape={drawing?.shape} editor={editor} offset={offset} onLift={setLifted} frame={frame} minTop={bounds.top}
-            slide={{ at: () => [slid.current, slidX.current], to: (p, px) => slideTo(p, false, px) }}
-            zoom={{ at: () => zoom, to: zoomTo }} /> : null}
           {away && awayMarker && !editor ? <AwayMarker marker={awayMarker} spot={home} k={k} width={canvasStyle.width} /> : null}
           {drawing?.front && !editor ? drawing.front : null}
         </View>
         </Animated.View>
+        {/* Decorating's touches and frame are on the screen, over the camera: a finger is turned into a canvas point
+            through it, and the frame keeps its line however far the room is zoomed. */}
+        {editor ? <EditLayer layout={layout} k={k} z={z} origin={[view[0], view[1]]} cam={{ x: camX, y: camY, at: () => cam.current }} shape={drawing?.shape}
+          editor={editor} offset={offset} onLift={setLifted} frame={frame} minTop={chrome ? top : Math.max(safeTop, menuTop)}
+          slide={(x, y) => moveCamera(x, y)} zoom={{ at: () => zoomNow.current, to: zoomTo }} /> : null}
         {menuOpen ? <PetMenu menu={petMenu!} spot={away ? { ...home, size: 56 } : spot} k={k} canvas={canvasStyle} bounds={bounds} /> : null}
-        {editor ? <ZoomControls zoom={zoom} top={top + 8} onZoom={zoomTo} /> : null}
+        {editor ? <ZoomControls zoom={zoom} fit={fitZoom} top={top + 8} onZoom={zoomTo} /> : null}
       </View>
     </View>
   );
@@ -514,24 +553,38 @@ const Art = memo(PetArt);
 /** How often a drag checks whether the item may stay where it is (the rules walk the floor: not every frame). */
 const CHECK_MS = 100;
 
-/** Touch handling while decorating. Reads the latest props through a ref, since the responder is created once. The
- * grab point keeps its place on the item (it never jumps to the finger), and positions are canvas units: the touch in
- * points over the canvas's scale `k`, wherever the canvas is in the space. Moving only sets `offset` (no new render);
- * whether it may stay there is checked every CHECK_MS, and the room changes once, when it is dropped. */
-function EditLayer({ layout, k, shape, editor, offset, onLift, frame, minTop, slide, zoom }: {
-  layout: Layout; k: number; shape?: Shape; editor: NonNullable<Props['editor']>; offset: Animated.ValueXY; onLift: (items: string[] | null) => void;
-  frame: [number, number, number, number] | null; minTop: number;
-  /** A drag on an empty spot slides the room (see RoomScene's `chrome`), up and down and, zoomed in, sideways. */
-  slide: { at: () => [number, number]; to: (p: number, px: number) => void };
+/** Touch handling while decorating, over the whole room on the screen (it is not zoomed). Reads the latest props
+ * through a ref, since the responder is created once. A touch is turned into a canvas point through the camera
+ * (screen, minus where the camera moved the room, over the points a canvas unit at this zoom, from the top left of
+ * what is shown); a drag moves the item by the finger's way over the same scale. Positions are only ever canvas units:
+ * the zoom is never in them. The grab point keeps its place on the item (it never jumps to the finger). Moving only
+ * sets `offset` (no new render); whether it may stay there is checked every CHECK_MS, and the room changes once, when
+ * it is dropped. */
+function EditLayer({ layout, k, z, origin, cam, shape, editor, offset, onLift, frame, minTop, slide, zoom }: {
+  layout: Layout;
+  /** Points a canvas unit unzoomed, the zoom, and the canvas point at the top left of the room unzoomed (`view`). */
+  k: number; z: number; origin: [number, number];
+  /** Where the camera moved the room (screen points): as drawn, and now. */
+  cam: { x: Animated.Value; y: Animated.Value; at: () => { x: number; y: number } };
+  shape?: Shape; editor: NonNullable<Props['editor']>;
+  /** How far the lifted items are moved, in unzoomed points (they are drawn in the room). */
+  offset: Animated.ValueXY; onLift: (items: string[] | null) => void;
+  frame: [number, number, number, number] | null;
+  /** The frame's line about a problem stays under this (screen points: the header). */
+  minTop: number;
+  /** A drag on an empty spot moves the camera (see RoomScene's `chrome`), as far as it may go. */
+  slide: (x: number, y: number) => void;
   /** Two fingers pinch the room in or out. */
   zoom: { at: () => number; to: (z: number) => void };
 }) {
   const s = useStyles();
   const [problem, setProblem] = useState<Problem | null>(null);
-  const latest = useRef({ layout, k, shape, editor, onLift, slide, zoom });
-  latest.current = { layout, k, shape, editor, onLift, slide, zoom };
-  // A drag that started on no item: where the room was slid when it began.
-  const sliding = useRef<[number, number] | null>(null);
+  const latest = useRef({ layout, k, z, origin, cam, shape, editor, onLift, slide, zoom });
+  latest.current = { layout, k, z, origin, cam, shape, editor, onLift, slide, zoom };
+  // The lifted items' offset as seen on the screen, for the frame.
+  const seen = useMemo(() => ({ x: Animated.multiply(offset.x, z), y: Animated.multiply(offset.y, z) }), [offset, z]);
+  // A drag that started on no item: where the camera was when it began.
+  const sliding = useRef<{ x: number; y: number } | null>(null);
   // Two fingers down: how far apart they started and the zoom then. Nothing else until both lift.
   const pinch = useRef<{ d0: number; z0: number } | null>(null);
   const gesture = useRef<{ item: string; x0: number; y0: number; x: number; y: number; moved: boolean } | null>(null);
@@ -557,11 +610,13 @@ function EditLayer({ layout, k, shape, editor, offset, onLift, frame, minTop, sl
       onMoveShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (e) => {
-        const { layout: current, k: scale, shape: drawn, editor: ed } = latest.current;
-        const hit = itemAt(current, e.nativeEvent.locationX / scale, e.nativeEvent.locationY / scale, drawn, MIN_TARGET / scale);
+        const { layout: current, k: unzoomed, z: zoomed, origin: [ox, oy], cam: camera, shape: drawn, editor: ed } = latest.current;
+        const scale = unzoomed * zoomed, at = camera.at();
+        const x = (e.nativeEvent.locationX - at.x) / scale + ox, y = (e.nativeEvent.locationY - at.y) / scale + oy;
+        const hit = itemAt(current, x, y, drawn, MIN_TARGET / scale);
         ed.onSelect(hit ? keyOf(hit) : null);
         gesture.current = hit ? { item: keyOf(hit), x0: hit.x, y0: hit.y, x: hit.x, y: hit.y, moved: false } : null;
-        sliding.current = hit ? null : latest.current.slide.at();
+        sliding.current = hit ? null : at;
         pinch.current = null;
       },
       onPanResponderMove: (e, g) => {
@@ -576,19 +631,20 @@ function EditLayer({ layout, k, shape, editor, offset, onLift, frame, minTop, sl
           return;
         }
         if (pinch.current) return;
-        if (sliding.current !== null) { latest.current.slide.to(sliding.current[0] - g.dy, sliding.current[1] - g.dx); return; }
+        if (sliding.current !== null) { latest.current.slide(sliding.current.x + g.dx, sliding.current.y + g.dy); return; }
         const current = gesture.current;
         if (!current || (!current.moved && Math.abs(g.dx) + Math.abs(g.dy) < 4)) return;
-        const { layout: now, k: scale, editor: ed } = latest.current;
+        const { layout: now, k: unzoomed, z: zoomed, editor: ed } = latest.current;
         if (!current.moved) {
           current.moved = true;
           offset.setValue({ x: 0, y: 0 });
           latest.current.onLift([current.item, ...ridersOf(now, current.item).map(keyOf)]);
         }
-        current.x = current.x0 + g.dx / scale;
-        current.y = current.y0 + g.dy / scale;
+        // The finger's way on the screen, in canvas units at this zoom; `place` keeps it inside the room.
+        current.x = current.x0 + g.dx / (unzoomed * zoomed);
+        current.y = current.y0 + g.dy / (unzoomed * zoomed);
         const at = ed.place(current.item, current.x, current.y);
-        if (at) offset.setValue({ x: (at.x - current.x0) * scale, y: (at.y - current.y0) * scale });
+        if (at) offset.setValue({ x: (at.x - current.x0) * unzoomed, y: (at.y - current.y0) * unzoomed });
         if (check.current === null) check.current = setTimeout(checkNow, CHECK_MS);
       },
       onPanResponderRelease: () => { sliding.current = null; pinch.current = null; end(true); },
@@ -597,28 +653,33 @@ function EditLayer({ layout, k, shape, editor, offset, onLift, frame, minTop, sl
   }, [offset]);
   useEffect(() => () => { if (check.current !== null) clearTimeout(check.current); }, []);
 
-  // The frame is drawn over the room (it takes no room of its own) and moves with the lifted item.
+  // The frame is drawn over the room (it takes no room of its own), where the camera shows the item, and moves with the
+  // lifted item. Its line and the problem's words keep their screen size at any zoom.
+  const zk = k * z;
+  const box = frame ? { left: (frame[0] - origin[0]) * zk, top: (frame[1] - origin[1]) * zk, right: (frame[2] - origin[0]) * zk, bottom: (frame[3] - origin[1]) * zk } : null;
   return (
     <View style={StyleSheet.absoluteFill} {...responder.panHandlers} testID="room-edit-layer">
-      <Animated.View style={[StyleSheet.absoluteFill, { transform: offset.getTranslateTransform() }]} pointerEvents="none">
-        {frame ? (
-          <View style={[s.frame, problem ? s.frameBad : null, {
-            left: frame[0] * k - 4, top: frame[1] * k - 4, width: (frame[2] - frame[0]) * k + 8, height: (frame[3] - frame[1]) * k + 8,
-          }]} testID={problem ? 'room-selection-invalid' : 'room-selection'} />
+      <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateX: cam.x }, { translateY: cam.y }] }]} pointerEvents="none">
+      <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateX: seen.x }, { translateY: seen.y }] }]} pointerEvents="none">
+        {box ? (
+          <View style={[s.frame, problem ? s.frameBad : null, { left: box.left - 4, top: box.top - 4, width: box.right - box.left + 8, height: box.bottom - box.top + 8 }]}
+            testID={problem ? 'room-selection-invalid' : 'room-selection'} />
         ) : null}
-        {problem && frame ? (
-          <View style={[s.problem, { top: Math.max(minTop + 4, frame[1] * k - 34) }]} accessibilityLiveRegion="polite">
+        {problem && box ? (
+          <View style={[s.problem, { top: Math.max(minTop + 4 - cam.at().y, box.top - 34) }]} accessibilityLiveRegion="polite">
             <Ionicons name="close-circle" size={14} color="#FFFFFF" /><Text style={s.problemText} selectable={false}>{PROBLEM_TEXT[problem]}</Text>
           </View>
         ) : null}
+      </Animated.View>
       </Animated.View>
     </View>
   );
 }
 
-/** Decorating: zoom in and out over the room's top right corner, under the header; the middle shows the zoom and puts
- * the room back to its own camera. */
-function ZoomControls({ zoom, top, onZoom }: { zoom: number; top: number; onZoom: (z: number) => void }) {
+/** Decorating: zoom in and out over the room's top right corner, under the header; the middle shows the zoom (pinched
+ * too) and puts the room back to its own camera; the last button shows the whole room (`fit`). These are on the
+ * screen, never zoomed with the room. */
+function ZoomControls({ zoom, fit, top, onZoom }: { zoom: number; fit: number; top: number; onZoom: (z: number) => void }) {
   const { t } = useTheme();
   const s = useStyles();
   const percent = `${Math.round(zoom * 100)}%`;
@@ -637,6 +698,11 @@ function ZoomControls({ zoom, top, onZoom }: { zoom: number; top: number; onZoom
         style={({ pressed }) => [s.zoomButton, pressed && s.menuPressed, zoom <= MIN_ZOOM && s.menuOff]}
         accessibilityRole="button" accessibilityLabel="Thu nhỏ" accessibilityState={{ disabled: zoom <= MIN_ZOOM }}>
         <Ionicons name="remove" size={20} color={t.accent} />
+      </Pressable>
+      <Pressable onPress={() => onZoom(fit)} disabled={Math.abs(zoom - fit) < 0.005} hitSlop={4}
+        style={({ pressed }) => [s.zoomButton, s.zoomFit, pressed && s.menuPressed, Math.abs(zoom - fit) < 0.005 && s.menuOff]}
+        accessibilityRole="button" accessibilityLabel="Xem trọn căn phòng" accessibilityState={{ disabled: Math.abs(zoom - fit) < 0.005 }}>
+        <Ionicons name="scan-outline" size={18} color={t.accent} />
       </Pressable>
     </View>
   );
@@ -752,8 +818,12 @@ const useStyles = makeStyles(({ t, elevation }) => StyleSheet.create({
   // Decorating: the room as a card on a plain background, its edges plain to see.
   fillBounded: { justifyContent: 'center', backgroundColor: t.bg },
   sceneBounded: { borderRadius: 6 },
+  // Decorating: around the room (zoomed out, or past its walls) is the editor's own plain background, never more wall.
+  sceneEditing: { backgroundColor: t.bg },
   canvas: { position: 'absolute' },
   picture: { position: 'absolute', left: 0, top: 0 },
+  // Decorating draws the room alone: nothing of its pictures is seen past its own edges.
+  pictureEditing: { overflow: 'hidden' },
   zoom: { position: 'absolute', right: 10, width: 40, alignItems: 'center', borderRadius: 20, backgroundColor: t.glass,
     borderWidth: 1, borderColor: t.border, shadowColor: t.shadow, shadowOpacity: 0.14, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
     elevation: 3 },
@@ -761,6 +831,7 @@ const useStyles = makeStyles(({ t, elevation }) => StyleSheet.create({
   zoomLevel: { height: 22, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center', borderTopWidth: 1, borderBottomWidth: 1,
     borderColor: t.tint },
   zoomText: { color: t.ink, fontSize: 10, fontWeight: '800' },
+  zoomFit: { borderTopWidth: 1, borderColor: t.tint },
   pet: { position: 'absolute', alignItems: 'center', justifyContent: 'flex-end' },
   frame: { position: 'absolute', borderRadius: 12, borderWidth: 2, borderStyle: 'dashed', borderColor: '#2E9E6A', backgroundColor: 'rgba(46,158,106,0.10)' },
   frameBad: { borderColor: '#D64545', backgroundColor: 'rgba(214,69,69,0.14)' },
