@@ -13,8 +13,8 @@ export const SPACES: readonly { id: LifeSpace; label: string; title: string }[] 
 /** The places this user has: everyone has the first four; Tinh thần comes with Thông điệp mỗi ngày. */
 export const spacesFor = (spirit: boolean) => SPACES.filter((x) => spirit || x.id !== 'spirit');
 
-/** What the switcher takes under the safe area: every space starts its own content below this. A thin bar, so the
- * places themselves get the screen; its cells still take a 44-point touch with their hit slop. */
+/** What the switcher (a small floating dock) takes under the safe area: every space starts its own content below this, so the
+ * places themselves get the screen; each place still takes a 44-point touch with its hit slop. */
 export const SWITCHER_HEIGHT = 38;
-export const SWITCHER_TOP = 4;
+export const SWITCHER_TOP = 6;
 export const lifeTop = (insetTop: number) => insetTop + SWITCHER_TOP + SWITCHER_HEIGHT;

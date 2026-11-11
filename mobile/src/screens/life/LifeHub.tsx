@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, BackHandler, LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
+import { Animated, BackHandler, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../../components/Typography';
-import { radius, type as typeScale } from '../../ui/design';
+import { type as typeScale } from '../../ui/design';
 import { makeStyles } from '../../ui/theme';
 import { useMotionLevel } from '../../world/budget';
 import { DURATION, EASE } from '../../world/motion';
@@ -12,41 +12,75 @@ import { type LifeSpace, SPACES, spacesFor, SWITCHER_HEIGHT, SWITCHER_TOP } from
 type Place = (typeof SPACES)[number];
 const FOUR = spacesFor(false);
 
-/** The places, always in the same spot at the top. The light behind the chosen one slides over: moving between
- * places is one continuous movement, never a page changing. `badges`: a count on a place (friend requests). */
+/** A place in the dock: its icon alone, 20 drawn in a 40 x 32 cell (44 to touch with the hit slop). */
+const ICON = 20;
+const CELL = 40;
+const CELL_HEIGHT = SWITCHER_HEIGHT - 6;
+/** The chosen place opens into a pill: the icon, this gap, its name, and this much after it. */
+const NAME_GAP = 6;
+const NAME_END = 12;
+/** Opening one place and closing the other, in step. */
+const SWITCH_MS = 220;
+/** How long a long press shows a place's name. */
+const TIP_MS = 1400;
+
+/** One place in the dock. The chosen one widens into a pale pill with its name; the others close back to their icon. The
+ * name is always laid out (clipped while closed), so its width is known, also with large text. */
+function DockPlace({ place, on, count, still, onPress, onLongPress }: {
+  place: Place; on: boolean; count: number; still: boolean; onPress: () => void; onLongPress: () => void;
+}) {
+  const s = useStyles();
+  const [name, setName] = useState(0);
+  const open = useRef(new Animated.Value(on ? 1 : 0)).current;
+  useEffect(() => {
+    if (still) { open.setValue(on ? 1 : 0); return; }
+    // Width can't run on the native driver, so the whole step stays on the JS one.
+    const run = Animated.timing(open, { toValue: on ? 1 : 0, duration: SWITCH_MS, easing: EASE.ui, useNativeDriver: false });
+    run.start();
+    return () => run.stop();
+  }, [on, open, still]);
+  const width = open.interpolate({ inputRange: [0, 1], outputRange: [CELL, CELL + NAME_GAP + name + NAME_END - (CELL - ICON) / 2] });
+  return (
+    <Pressable onPress={onPress} onLongPress={onLongPress} delayLongPress={350} hitSlop={{ top: (44 - CELL_HEIGHT) / 2, bottom: (44 - CELL_HEIGHT) / 2, left: 2, right: 2 }}
+      accessibilityRole="tab" accessibilityLabel={place.title} accessibilityState={{ selected: on }}
+      accessibilityValue={count > 0 ? { text: `${count} đang chờ` } : undefined} testID={`space-${place.id}`}>
+      <Animated.View style={[s.place, { width }]}>
+        <Animated.View pointerEvents="none" style={[s.pill, { opacity: open, transform: [{ scale: open.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }) }] }]} />
+        <View>
+          <SpaceIcon space={place.id} size={ICON} active={on} />
+          {count > 0 ? <View style={s.badge} testID={`space-badge-${place.id}`}><Text style={s.badgeText}>{Math.min(99, count)}</Text></View> : null}
+        </View>
+        <Animated.View style={[s.nameBox, { opacity: open.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 0, 1] }) }]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+          <Text style={s.name} numberOfLines={1} maxFontSizeMultiplier={1.3} onLayout={(e) => setName(Math.ceil(e.nativeEvent.layout.width))}>{place.label}</Text>
+        </Animated.View>
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+/** The places, as a small floating dock at the top: only icons, the chosen place with its name in a pill. Moving between
+ * places closes one pill as the next opens. A long press shows a place's name. `badges`: a count on a place (friend requests). */
 export function SpaceSwitcher({ space, onChange, badges, spaces = FOUR }: { space: LifeSpace; onChange: (next: LifeSpace) => void; badges?: Partial<Record<LifeSpace, number>>; /** The places this user has. */ spaces?: readonly Place[] }) {
   const s = useStyles();
   const insets = useSafeAreaInsets();
+  const { width: screen } = useWindowDimensions();
   const still = useMotionLevel() === 'still';
-  const [width, setWidth] = useState(0);
-  const index = Math.max(0, spaces.findIndex((x) => x.id === space));
-  const slide = useRef(new Animated.Value(index)).current;
+  const [tip, setTip] = useState<Place | null>(null);
   useEffect(() => {
-    if (still) { slide.setValue(index); return; }
-    const run = Animated.timing(slide, { toValue: index, duration: DURATION.base, easing: EASE.ui, useNativeDriver: true });
-    run.start();
-    return () => run.stop();
-  }, [index, slide, still]);
-  const cell = width / spaces.length;
-  const onLayout = (e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width);
+    if (!tip) return;
+    const timer = setTimeout(() => setTip(null), TIP_MS);
+    return () => clearTimeout(timer);
+  }, [tip]);
+  // A narrow screen loses the space between the icons first; each icon keeps its whole touch.
+  const gap = screen < 360 ? 0 : 4;
   return (
-    <View style={[s.bar, { top: insets.top + SWITCHER_TOP, marginLeft: insets.left + 12, marginRight: insets.right + 12 }]} accessibilityRole="tablist" accessibilityLabel="Cuộc sống Mirabi"
-      onLayout={onLayout} testID="space-switcher">
-      {width ? <Animated.View pointerEvents="none" style={[s.light, { width: cell - 6, transform: [{ translateX: slide.interpolate({ inputRange: [0, Math.max(1, spaces.length - 1)], outputRange: [3, 3 + cell * Math.max(1, spaces.length - 1)] }) }] }]} /> : null}
-      {spaces.map((x) => {
-        const on = x.id === space;
-        const count = badges?.[x.id] ?? 0;
-        return (
-          <Pressable key={x.id} onPress={() => onChange(x.id)} style={s.cell} hitSlop={{ top: 4, bottom: 4 }} accessibilityRole="tab" accessibilityLabel={x.title} accessibilityState={{ selected: on }}
-            accessibilityValue={count > 0 ? { text: `${count} đang chờ` } : undefined} testID={`space-${x.id}`}>
-            <View>
-              <SpaceIcon space={x.id} size={18} active={on} />
-              {count > 0 ? <View style={s.badge} testID={`space-badge-${x.id}`}><Text style={s.badgeText}>{Math.min(99, count)}</Text></View> : null}
-            </View>
-            <Text style={[s.label, on && s.labelOn]} numberOfLines={1}>{x.label}</Text>
-          </Pressable>
-        );
-      })}
+    <View pointerEvents="box-none" style={[s.dockRow, { top: insets.top + SWITCHER_TOP, paddingLeft: insets.left + 12, paddingRight: insets.right + 12 }]}>
+      <View style={[s.dock, { gap }]} accessibilityRole="tablist" accessibilityLabel="Cuộc sống Mirabi" testID="space-switcher">
+        {spaces.map((x) => (
+          <DockPlace key={x.id} place={x} on={x.id === space} count={badges?.[x.id] ?? 0} still={still} onPress={() => onChange(x.id)} onLongPress={() => setTip(x)} />
+        ))}
+      </View>
+      {tip ? <View pointerEvents="none" style={s.tip} testID="space-tip"><Text style={s.tipText}>{tip.label}</Text></View> : null}
     </View>
   );
 }
@@ -88,13 +122,19 @@ export function LifeHub({ space, onSpace, badges, immersive = false, spaces = FO
   );
 }
 
-const useStyles = makeStyles(({ t, glass, elevation }) => StyleSheet.create({
+// The dock floats over the scene: see-through glass sized to its places, a hairline edge, the faintest shadow.
+const useStyles = makeStyles(({ t, dark }) => StyleSheet.create({
   fill: { flex: 1 },
-  bar: { position: 'absolute', left: 0, right: 0, height: SWITCHER_HEIGHT, flexDirection: 'row', borderRadius: radius.lg, ...glass, ...elevation.floating },
-  light: { position: 'absolute', top: 3, bottom: 3, borderRadius: radius.md, backgroundColor: t.tint },
-  cell: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 0 },
-  label: { ...typeScale.micro, fontSize: 10.5, lineHeight: 13, color: t.muted, fontWeight: '700' },
-  labelOn: { color: t.ink, fontWeight: '900' },
+  dockRow: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  dock: { flexDirection: 'row', alignItems: 'center', height: SWITCHER_HEIGHT, padding: 3, borderRadius: SWITCHER_HEIGHT / 2,
+    backgroundColor: dark ? 'rgba(24,37,62,0.80)' : 'rgba(255,255,255,0.78)', borderWidth: StyleSheet.hairlineWidth, borderColor: t.glassBorder,
+    shadowColor: '#0B1F3A', shadowOpacity: 0.08, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
+  place: { height: CELL_HEIGHT, flexDirection: 'row', alignItems: 'center', paddingLeft: (CELL - ICON) / 2, borderRadius: CELL_HEIGHT / 2, overflow: 'hidden' },
+  pill: { ...StyleSheet.absoluteFillObject, borderRadius: CELL_HEIGHT / 2, backgroundColor: t.tint },
+  nameBox: { marginLeft: NAME_GAP, flexShrink: 0 },
+  name: { ...typeScale.caption, fontSize: 12, lineHeight: 16, color: t.ink, fontWeight: '800' },
+  tip: { marginTop: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10, backgroundColor: 'rgba(23,40,64,0.86)' },
+  tipText: { ...typeScale.caption, fontSize: 12, lineHeight: 16, color: '#FFFFFF', fontWeight: '700' },
   badge: { position: 'absolute', top: -4, right: -10, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 3, backgroundColor: t.danger, borderWidth: 1.5, borderColor: t.card, alignItems: 'center', justifyContent: 'center' },
   badgeText: { color: t.onPrimary, fontSize: 9, lineHeight: 11, fontWeight: '900' },
 }));
