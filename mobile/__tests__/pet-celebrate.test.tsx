@@ -21,7 +21,7 @@ import { mockServer } from '../test/mockServer';
 
 const stagesOf = (king: string) => ['Lv0_Trung_Pet', 'Lv1_So_Sinh', 'Lv2_Phat_Trien', 'Lv3_Nang_Cao', 'Lv4_Truong_Thanh', 'Lv5_Dai_Than', king];
 /** The pets with a drawn celebration: id, assets folder, its levels. */
-const DRAWN = [['cat', 'mist', stagesOf('Lv6_Vua_Suong')], ['fox', 'fire', stagesOf('Lv6_Vua_Lua')], ['bunny', 'electric', stagesOf('Lv6_Vua_Dien')], ['penguin', 'ice', stagesOf('Lv6_Vua_Bang')], ['turtle', 'grass', stagesOf('Lv6_Vua_Co')]] as const;
+const DRAWN = [['cat', 'mist', stagesOf('Lv6_Vua_Suong')], ['fox', 'fire', stagesOf('Lv6_Vua_Lua')], ['bunny', 'electric', stagesOf('Lv6_Vua_Dien')], ['penguin', 'ice', stagesOf('Lv6_Vua_Bang')], ['turtle', 'grass', stagesOf('Lv6_Vua_Co')], ['dolphin', 'water', stagesOf('Lv6_Vua_Nuoc')]] as const;
 const DRAWN_IDS = DRAWN.map(([id]) => id);
 // An element can have its celebration drawn before its jump (the ice pet does): its jump is then the rig's own hop.
 const drawnJump = (id: string) => hasSprite(id, 3, 'jump');
@@ -56,18 +56,13 @@ it('keeps the idle until the sheet has loaded, rather than a pet that vanishes',
 });
 
 describe('the strips', () => {
-  it('has one for each level of the mist, fire, electric and ice pets, named after it, and none for the other elements', () => {
+  it('has one for each level of every element, named after it', () => {
+    expect([...DRAWN_IDS].sort()).toEqual(PETS.map((p) => p.id).sort());
     for (const [id, folder, stages] of DRAWN) stages.forEach((name, stage) => {
       expect(JSON.stringify(petSprite(id, stage, 'celebrate'))).toContain(`${folder}/celebrate/${name}_Celebrate`);
       expect(drawnCelebrateMs(id, stage)).toBe(cycleMs);
       expect(drawnActions(id, stage)).toEqual({ attackStrip: true, jumpStrip: hasSprite(id, stage, 'jump'), celebrateStrip: true });
     });
-    for (const pet of PETS.filter((p) => !(DRAWN_IDS as readonly string[]).includes(p.id))) for (let stage = 0; stage <= 6; stage++) {
-      expect(hasSprite(pet.id, stage, 'celebrate')).toBe(false);
-      expect(drawnCelebrateMs(pet.id, stage)).toBe(0);
-      // An element can have its attack and jump drawn before its celebration (the electric pet does).
-      expect(drawnActions(pet.id, stage)).toEqual({ attackStrip: hasSprite(pet.id, stage, 'attack'), jumpStrip: hasSprite(pet.id, stage, 'jump'), celebrateStrip: false });
-    }
     expect(drawnCelebrateMs('cat', 3, true)).toBe(0); // "reduce motion": the pet stays still
     expect(drawnCelebrateMs('fox', 3, true)).toBe(0);
   });
@@ -110,13 +105,7 @@ describe('PetArt', () => {
     }
   });
 
-  it('leaves everything else as it was: other elements, and pets out of a game', () => {
-    const cheer = new Animated.Value(0);
-    for (const pet of ['dolphin']) {
-      const { unmount } = render(<PetArt pet={pet} size={66} stage={3} cheer={cheer} />);
-      expect(cheerImage()).toBeUndefined();
-      unmount();
-    }
+  it('leaves pets out of a game as they were', () => {
     render(<PetArt pet="cat" size={66} stage={3} />);
     expect(cheerImage()).toBeUndefined();
   });
@@ -278,17 +267,17 @@ describe('in the games', () => {
 
   const APPLE: Turn = { turn_id: 'turn-apple', position: 0, kind: 'word_spelling', skill_label: 'Gõ từ', prompt: { word: 'apple', letters: [5] },
     hints_shown: [], hints_total: 1, attempts: 0, wrong_attempts: 0, practice: false, travel_seconds: 0 };
-  const field = (words: WordField<Turn>, petId: string, shots: boolean) => (
-    <Playfield variant="words" turns={shots ? [] : [APPLE]} field={words} progress={() => 0.3} selectedId={null} onSelect={() => {}} petId={petId} petLevel={3} reduceMotion={false}
+  const field = (words: WordField<Turn>, petId: string, shots: boolean, reduceMotion = false) => (
+    <Playfield variant="words" turns={shots ? [] : [APPLE]} field={words} progress={() => 0.3} selectedId={null} onSelect={() => {}} petId={petId} petLevel={3} reduceMotion={reduceMotion}
       flash={null} running onImpact={jest.fn()} onShotDone={jest.fn()} onBurstDone={jest.fn()} wrongKey={0}
       shots={shots ? [{ id: APPLE.turn_id, turn: APPLE, aimed: false, word: { en: 'apple', vi: 'quả táo', phonetic: null } }] : []} />
   );
-  function shoot(petId: string) {
+  function shoot(petId: string, reduceMotion = false) {
     const words = new WordField<Turn>();
-    render(field(words, petId, false));
+    render(field(words, petId, false, reduceMotion));
     fireEvent(screen.getByLabelText('Bầu trời từ vựng'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 420 } } });
     act(() => { words.lock(APPLE.turn_id); });
-    screen.rerender(field(words, petId, true));
+    screen.rerender(field(words, petId, true, reduceMotion));
   }
 
   it.each(DRAWN_IDS)('Bắn từ: %s attacks, jumps, celebrates, every frame in order, and is back to idle', (id) => {
@@ -305,10 +294,10 @@ describe('in the games', () => {
     expect(shown()).toBe(0);
   });
 
-  it('Bắn từ: a pet of another element has no strip', () => {
-    shoot('dolphin');
+  it('Bắn từ: with reduced motion the pet stays still, no strip played', () => {
+    shoot('dolphin', true);
     ms(3000);
-    expect(cheerImage()).toBeUndefined();
+    expect(shown()).toBe(0);
   });
 
   const kingdom = (petId: string, done: number) => <KingdomQuest done={done} total={12} wrongKey={0} petId={petId} petLevel={3} reduceMotion={false} running />;
@@ -327,12 +316,14 @@ describe('in the games', () => {
     expect(shown()).toBe(0);
   });
 
-  it('Math Battle: a pet of another element is as before', () => {
-    const { rerender } = render(kingdom('dolphin', 0));
+  it('Math Battle: with reduced motion the pet does not cheer', () => {
+    const still = (done: number) => <KingdomQuest done={done} total={12} wrongKey={0} petId="dolphin" petLevel={3} reduceMotion running />;
+    const { rerender } = render(still(0));
     ms(1200);
-    rerender(kingdom('dolphin', 1));
-    ms(1500);
-    expect(cheerImage()).toBeUndefined();
+    rerender(still(1));
+    let cheered = false;
+    for (let t = 0; t < 1500 && !cheered; t += 30) { ms(30); cheered = shown() > 0; }
+    expect(cheered).toBe(false);
   });
 
   it.each(DRAWN_IDS)('Space Adventure: %s cheers in its dome as the asteroid breaks', (id) => {

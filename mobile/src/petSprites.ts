@@ -86,6 +86,15 @@ const SPRITES: Record<PetActivity, Partial<Record<PetId, (ImageSourcePropType | 
       require('../assets/pets/fire/rest/Lv5_Dai_Than_Rest.png'),
       require('../assets/pets/fire/rest/Lv6_Vua_Lua_Rest.png'),
     ],
+    dolphin: [
+      require('../assets/pets/water/rest/Lv0_Trung_Pet_Rest.png'),
+      require('../assets/pets/water/rest/Lv1_So_Sinh_Rest.png'),
+      require('../assets/pets/water/rest/Lv2_Phat_Trien_Rest.png'),
+      require('../assets/pets/water/rest/Lv3_Nang_Cao_Rest.png'),
+      require('../assets/pets/water/rest/Lv4_Truong_Thanh_Rest.png'),
+      require('../assets/pets/water/rest/Lv5_Dai_Than_Rest.png'),
+      require('../assets/pets/water/rest/Lv6_Vua_Nuoc_Rest.png'),
+    ],
   },
   celebrate: {
     cat: [
@@ -132,6 +141,15 @@ const SPRITES: Record<PetActivity, Partial<Record<PetId, (ImageSourcePropType | 
       require('../assets/pets/grass/celebrate/Lv4_Truong_Thanh_Celebrate.png'),
       require('../assets/pets/grass/celebrate/Lv5_Dai_Than_Celebrate.png'),
       require('../assets/pets/grass/celebrate/Lv6_Vua_Co_Celebrate.png'),
+    ],
+    dolphin: [
+      require('../assets/pets/water/celebrate/Lv0_Trung_Pet_Celebrate.png'),
+      require('../assets/pets/water/celebrate/Lv1_So_Sinh_Celebrate.png'),
+      require('../assets/pets/water/celebrate/Lv2_Phat_Trien_Celebrate.png'),
+      require('../assets/pets/water/celebrate/Lv3_Nang_Cao_Celebrate.png'),
+      require('../assets/pets/water/celebrate/Lv4_Truong_Thanh_Celebrate.png'),
+      require('../assets/pets/water/celebrate/Lv5_Dai_Than_Celebrate.png'),
+      require('../assets/pets/water/celebrate/Lv6_Vua_Nuoc_Celebrate.png'),
     ],
   },
   jump: {
@@ -180,6 +198,15 @@ const SPRITES: Record<PetActivity, Partial<Record<PetId, (ImageSourcePropType | 
       require('../assets/pets/grass/jump/Lv5_Dai_Than_Jump.png'),
       require('../assets/pets/grass/jump/Lv6_Vua_Co_Jump.png'),
     ],
+    dolphin: [
+      require('../assets/pets/water/jump/Lv0_Trung_Pet_Jump.png'),
+      require('../assets/pets/water/jump/Lv1_So_Sinh_Jump.png'),
+      require('../assets/pets/water/jump/Lv2_Phat_Trien_Jump.png'),
+      require('../assets/pets/water/jump/Lv3_Nang_Cao_Jump.png'),
+      require('../assets/pets/water/jump/Lv4_Truong_Thanh_Jump.png'),
+      require('../assets/pets/water/jump/Lv5_Dai_Than_Jump.png'),
+      require('../assets/pets/water/jump/Lv6_Vua_Nuoc_Jump.png'),
+    ],
   },
   attack: {
     cat: [
@@ -226,6 +253,15 @@ const SPRITES: Record<PetActivity, Partial<Record<PetId, (ImageSourcePropType | 
       require('../assets/pets/grass/attack/Lv4_Truong_Thanh_Attack.png'),
       require('../assets/pets/grass/attack/Lv5_Dai_Than_Attack.png'),
       require('../assets/pets/grass/attack/Lv6_Vua_Co_Attack.png'),
+    ],
+    dolphin: [
+      require('../assets/pets/water/attack/Lv0_Trung_Pet_Attack.png'),
+      require('../assets/pets/water/attack/Lv1_So_Sinh_Attack.png'),
+      require('../assets/pets/water/attack/Lv2_Phat_Trien_Attack.png'),
+      require('../assets/pets/water/attack/Lv3_Nang_Cao_Attack.png'),
+      require('../assets/pets/water/attack/Lv4_Truong_Thanh_Attack.png'),
+      require('../assets/pets/water/attack/Lv5_Dai_Than_Attack.png'),
+      require('../assets/pets/water/attack/Lv6_Vua_Nuoc_Attack.png'),
     ],
   },
   walk: {

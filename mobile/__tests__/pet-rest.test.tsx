@@ -9,7 +9,7 @@ import { hasSprite, petSprite, REST_WINDOW, SPRITE_LAYOUT } from '../src/petSpri
 
 const stagesOf = (king: string) => ['Lv0_Trung_Pet', 'Lv1_So_Sinh', 'Lv2_Phat_Trien', 'Lv3_Nang_Cao', 'Lv4_Truong_Thanh', 'Lv5_Dai_Than', king];
 /** The pets with a drawn sit strip: id, assets folder, its levels. */
-const DRAWN = [['cat', 'mist', stagesOf('Lv6_Vua_Suong')], ['bunny', 'electric', stagesOf('Lv6_Vua_Dien')], ['penguin', 'ice', stagesOf('Lv6_Vua_Bang')], ['turtle', 'grass', stagesOf('Lv6_Vua_Co')], ['fox', 'fire', stagesOf('Lv6_Vua_Lua')]] as const;
+const DRAWN = [['cat', 'mist', stagesOf('Lv6_Vua_Suong')], ['bunny', 'electric', stagesOf('Lv6_Vua_Dien')], ['penguin', 'ice', stagesOf('Lv6_Vua_Bang')], ['turtle', 'grass', stagesOf('Lv6_Vua_Co')], ['fox', 'fire', stagesOf('Lv6_Vua_Lua')], ['dolphin', 'water', stagesOf('Lv6_Vua_Nuoc')]] as const;
 const DRAWN_IDS = DRAWN.map(([id]) => id) as readonly string[];
 const { cols } = SPRITE_LAYOUT.rest;
 
@@ -34,13 +34,12 @@ it('shows the still artwork at the idle size until the sit strip has loaded, the
 });
 
 describe('the strips', () => {
-  it('has one for each level of every drawn pet, named after it, and none for the other elements', () => {
+  it('has one for each level of every element, named after it', () => {
+    expect([...DRAWN_IDS].sort()).toEqual(PETS.map((p) => p.id).sort());
     for (const [id, folder, stages] of DRAWN) stages.forEach((name, stage) => {
       expect(JSON.stringify(petSprite(id, stage, 'rest'))).toContain(`${folder}/rest/${name}_Rest`);
+      expect(hasSprite(id, stage, 'rest')).toBe(true);
     });
-    for (const pet of PETS.filter((p) => !DRAWN_IDS.includes(p.id))) for (let stage = 0; stage <= 6; stage++) {
-      expect(hasSprite(pet.id, stage, 'rest')).toBe(false);
-    }
   });
 
   it('is 8 frames in a row, within what phones draw, with clear edges so no frame shows a sliver of the next', () => {
@@ -79,15 +78,6 @@ describe('PetArt resting', () => {
     rerender(<PetArt pet="bunny" size={66} stage={6} />);
     expect(restImage()).toBeUndefined();
     expect(imageOf('Idle')).toBeDefined();
-  });
-
-  it('keeps the still artwork for a pet without a sit strip, as before', () => {
-    const undrawn = PETS.find((p) => !DRAWN_IDS.includes(p.id));
-    if (!undrawn) return; // every element has its sit strip: nothing left to fall back
-    render(<PetArt pet={undrawn.id} size={66} stage={3} resting />);
-    expect(restImage()).toBeUndefined();
-    expect(imageOf('Idle')).toBeUndefined();
-    expect(stillArt()).toHaveLength(1);
   });
 
   it('stays still when told to (a crowded room, "reduce motion" in the caller), sit strip or not', () => {

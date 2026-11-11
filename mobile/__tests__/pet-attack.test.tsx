@@ -20,7 +20,7 @@ jest.mock('../src/games/engine/sfx', () => ({ ...jest.requireActual('../src/game
 
 const stagesOf = (king: string) => ['Lv0_Trung_Pet', 'Lv1_So_Sinh', 'Lv2_Phat_Trien', 'Lv3_Nang_Cao', 'Lv4_Truong_Thanh', 'Lv5_Dai_Than', king];
 /** The pets with a drawn attack: id, assets folder, its levels. */
-const DRAWN = [['cat', 'mist', stagesOf('Lv6_Vua_Suong')], ['fox', 'fire', stagesOf('Lv6_Vua_Lua')], ['bunny', 'electric', stagesOf('Lv6_Vua_Dien')], ['penguin', 'ice', stagesOf('Lv6_Vua_Bang')], ['turtle', 'grass', stagesOf('Lv6_Vua_Co')]] as const;
+const DRAWN = [['cat', 'mist', stagesOf('Lv6_Vua_Suong')], ['fox', 'fire', stagesOf('Lv6_Vua_Lua')], ['bunny', 'electric', stagesOf('Lv6_Vua_Dien')], ['penguin', 'ice', stagesOf('Lv6_Vua_Bang')], ['turtle', 'grass', stagesOf('Lv6_Vua_Co')], ['dolphin', 'water', stagesOf('Lv6_Vua_Nuoc')]] as const;
 const DRAWN_IDS = DRAWN.map(([id]) => id);
 const { cols, cycleMs } = SPRITE_LAYOUT.attack;
 const WINDUP = attackWindupMs('cat', 3);
@@ -59,15 +59,13 @@ it('keeps the idle until the sheet has loaded, rather than a pet that vanishes',
 });
 
 describe('the strips', () => {
-  it('has one for each level of the mist, fire and electric pets, named after it, and none for the other elements', () => {
+  it('has one for each level of every element, named after it', () => {
+    expect([...DRAWN_IDS].sort()).toEqual(PETS.map((p) => p.id).sort());
     for (const [id, folder, stages] of DRAWN) stages.forEach((name, stage) => {
       expect(JSON.stringify(petSprite(id, stage, 'attack'))).toContain(`${folder}/attack/${name}_Attack`);
+      expect(hasSprite(id, stage, 'attack')).toBe(true);
       expect(attackWindupMs(id, stage)).toBe((cycleMs * ATTACK_RELEASE_FRAME) / cols);
     });
-    for (const pet of PETS.filter((p) => !(DRAWN_IDS as readonly string[]).includes(p.id))) for (let stage = 0; stage <= 6; stage++) {
-      expect(hasSprite(pet.id, stage, 'attack')).toBe(false);
-      expect(attackWindupMs(pet.id, stage)).toBe(0);
-    }
     expect(attackWindupMs('cat', 3, true)).toBe(0); // "reduce motion": it stays still and fires at once
     expect(attackWindupMs('fox', 3, true)).toBe(0);
   });
@@ -108,13 +106,7 @@ describe('PetArt', () => {
     }
   });
 
-  it('leaves everything else as it was: other elements, and pets out of a game', () => {
-    const strike = new Animated.Value(0);
-    for (const pet of ['dolphin']) {
-      const { unmount } = render(<PetArt pet={pet} size={66} stage={3} strike={strike} />);
-      expect(attackImage()).toBeUndefined();
-      unmount();
-    }
+  it('leaves pets out of a game as they were', () => {
     render(<PetArt pet="cat" size={66} stage={3} />);
     expect(attackImage()).toBeUndefined();
   });
@@ -285,13 +277,6 @@ describe('in the falling-word games', () => {
     expect(shownLast).toBeLessThan(89);
   });
 
-  it('a pet of another element fires as before, with no strip', () => {
-    shoot('dolphin');
-    ms(16 * 25);
-    expect(attackImage()).toBeUndefined();
-    expect(bulletsOut()).toBeGreaterThan(0);
-  });
-
   it.each(DRAWN_IDS)('with reduced motion %s stays still and fires at once', (id) => {
     shoot(id, true);
     ms(16 * 25);
@@ -329,11 +314,12 @@ describe('in the other games with an attack', () => {
     expect(shown()).toBe(0); // back to idle
   });
 
-  it('Math Battle: a pet of another element still casts, its strike as quick as before', () => {
-    const { rerender } = render(kingdom('dolphin', 0));
+  it('Math Battle: with reduced motion the pet still casts, with no strip and no wind-up', () => {
+    const still = (done: number) => <KingdomQuest done={done} total={6} wrongKey={0} petId="dolphin" petLevel={3} reduceMotion running />;
+    const { rerender } = render(still(0));
     ms(1200);
-    rerender(kingdom('dolphin', 1));
-    expect(attackImage()).toBeUndefined();
+    rerender(still(1));
+    expect(shown()).toBe(0);
     expect(soundAt('hit', 1000)).toBeLessThan(WINDUP + 150);
   });
 
@@ -350,11 +336,12 @@ describe('in the other games with an attack', () => {
     expect(shown()).toBe(0);
   });
 
-  it('the forest rescue: a pet of another element breaks it at once', () => {
-    const { rerender } = render(forest('dolphin', 0));
-    rerender(forest('dolphin', 1));
+  it('the forest rescue: with reduced motion the vine breaks at once', () => {
+    const still = (done: number) => <ForestQuest quest="rescue" done={done} total={6} wrongKey={0} petId="dolphin" petLevel={3} reduceMotion running />;
+    const { rerender } = render(still(0));
+    rerender(still(1));
     expect(mockSound).toHaveBeenCalledWith('hit');
-    expect(attackImage()).toBeUndefined();
+    expect(shown()).toBe(0);
   });
 
   const space = (petId: string, done: number) => <SpaceQuest done={done} total={6} wrongKey={0} petId={petId} petLevel={3} reduceMotion={false} running />;
@@ -368,10 +355,11 @@ describe('in the other games with an attack', () => {
     expect(at).toBeLessThanOrEqual(WINDUP + 20);
   });
 
-  it('Space Adventure: a pet of another element fires at once', () => {
-    const { rerender } = render(space('dolphin', 0));
-    rerender(space('dolphin', 1));
+  it('Space Adventure: with reduced motion the laser fires at once', () => {
+    const still = (done: number) => <SpaceQuest done={done} total={6} wrongKey={0} petId="dolphin" petLevel={3} reduceMotion running />;
+    const { rerender } = render(still(0));
+    rerender(still(1));
     expect(mockSound).toHaveBeenCalledWith('shot');
-    expect(attackImage()).toBeUndefined();
+    expect(shown()).toBe(0);
   });
 });
